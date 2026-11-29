@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<title>Arcade Idle Tycoon</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="src/styles/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<canvas id="c" tabindex="0"></canvas>
+<div id="labels"></div>
+<div id="hud">
+  <div id="topc">
+    <div id="cash"><span class="coin">$</span><span id="cashv">0</span></div>
+    <div id="sbar"><span id="sname">—</span><div class="pb"><i id="sprog"></i></div><span id="spct">0%</span></div>
+  </div>
+  <div id="quest" class="hide"><div class="qi" id="qicon">🎯</div><div class="qb"><div class="qt" id="qtext"></div><div class="qp"><div class="pb"><i id="qbar"></i></div><span class="qn" id="qnum"></span></div></div><div class="qr"><span class="coin s">$</span><span id="qrew">0</span></div></div>
+  <div id="boosts"></div>
+  <div id="btns"><button class="rb" id="bMap" title="Bản đồ chi nhánh">🗺️</button><button class="rb" id="bSnd" title="Âm thanh">🔊</button><button class="rb" id="bSet" title="Cài đặt">⚙️</button></div>
+  <div id="toast"></div>
+  <div id="tut"><div class="keys"><span></span><kbd>W</kbd><span></span><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></div><div>Dùng W A S D để di chuyển</div></div>
+  <div id="panel"><div class="ph"><b id="pTitle">Nâng cấp</b><button class="x" id="pClose">✕</button></div><div id="pList"></div></div>
+</div>
+<div id="joy"><div id="knob"></div></div>
+<div class="modal" id="mMap"><div class="mcard"><h2>🗺️ Chuỗi cửa hàng</h2><p>Mỗi chi nhánh vẫn kiếm tiền khi bạn ở nơi khác!</p><div id="mapList"></div><button class="btn b" data-close>Đóng</button></div></div>
+<div class="modal" id="mSet"><div class="mcard"><h2>⚙️ Cài đặt</h2><p>Tiến trình được lưu tự động trên trình duyệt này.</p><button class="btn b" id="bSnd2">🔊 Âm thanh: Bật</button><br><button class="btn r" id="bReset">Chơi lại từ đầu</button><p style="margin:12px 0 2px"><b>Chủ đề</b> (mỗi chủ đề lưu tiến trình riêng)</p><div id="themeList"></div><br><button class="btn" data-close>Tiếp tục chơi</button><p style="font-size:13px;margin-top:10px">Điều khiển: <b>W A S D</b> để di chuyển (phím mũi tên cũng được). Trên điện thoại: chạm và kéo.</p></div></div>
+<div class="modal" id="mMsg"><div class="mcard"><div class="big" id="msgIcon">🔑</div><h2 id="msgTitle"></h2><p id="msgText"></p><div id="msgBtns"></div></div></div>
+<div id="loading"><div class="lp">🏪</div><h1>Arcade Idle</h1><p id="loadmsg">Đang tải…</p></div>
+<script>
+  // báo lỗi lên màn hình chờ nếu có sự cố khi tải (mạng / lỗi code)
+  function __fail(msg) { var l = document.getElementById('loadmsg'); if (l && !window.__ok) l.innerHTML = msg; }
+  setTimeout(function () { __fail('Không tải được game.<br>Hãy kiểm tra kết nối Internet rồi tải lại trang.'); }, 15000);
+  window.addEventListener('error', function (e) { __fail('Lỗi khi khởi động game:<br><small>' + (e.message || e) + '</small>'); });
+</script>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

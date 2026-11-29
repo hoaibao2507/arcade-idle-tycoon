@@ -1,0 +1,11 @@
+{
+  "name": "arcade-idle-tycoon",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Arcade idle tycoon 3D (Three.js) – engine + themes, static site, no build step",
+  "type": "module",
+  "scripts": {
+    "dev": "npx --yes serve -l 8765 .",
+    "start": "npx --yes serve -l 8765 ."
+  }
+}

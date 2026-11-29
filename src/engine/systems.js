@@ -1,0 +1,253 @@
+import { THREE } from './three.js';
+import { $, canvas, clamp, fmt, mesh, PI, pick, PLANE, rand, scene, Sfx, T, time, V } from './core.js';
+import { BAL, PAD_UPG, QUESTS, STORES, UPG } from './data.js';
+import { Consumer } from './entities.js';
+import { store, tick, travel } from './game.js';
+import { floatText } from './labels.js';
+import { buildFlame, buildGem, buildGlove, buildSkateboard } from './models.js';
+import { P } from './player.js';
+import { incomePerMin, save, SAVE_KEY, storeProgress, writeSave } from './save.js';
+import { FloorTile, PAY_DELAY, fmtPrice } from './zones.js';
+import { confetti, popIn, ringBurst } from './stack.js';
+/* =====================================================================
+   INPUT
+   ===================================================================== */
+export const keys = {}; export const joy = { id: null, ox: 0, oy: 0, x: 0, y: 0 };
+export const joyEl = $('joy'), knob = $('knob');
+addEventListener('keydown', e => { keys[e.code] = true; Sfx.init(); });
+addEventListener('keyup', e => { keys[e.code] = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; joy.id = null; joyEl.style.display = 'none'; });
+canvas.addEventListener('pointerdown', e => {
+  Sfx.init(); if (joy.id !== null) return; joy.id = e.pointerId; joy.ox = e.clientX; joy.oy = e.clientY; joy.x = joy.y = 0;
+  joyEl.style.display = 'block'; joyEl.style.left = e.clientX + 'px'; joyEl.style.top = e.clientY + 'px'; knob.style.transform = 'translate(0,0)';
+});
+addEventListener('pointermove', e => {
+  if (e.pointerId !== joy.id) return; let dx = e.clientX - joy.ox, dy = e.clientY - joy.oy; const R = 58, l = Math.hypot(dx, dy);
+  if (l > R) { dx = dx / l * R; dy = dy / l * R; } joy.x = dx / R; joy.y = dy / R; knob.style.transform = `translate(${dx}px,${dy}px)`;
+});
+export const endJoy = e => { if (e.pointerId !== joy.id) return; joy.id = null; joy.x = joy.y = 0; joyEl.style.display = 'none'; };
+addEventListener('pointerup', endJoy); addEventListener('pointercancel', endJoy);
+export const _iv = { x: 0, z: 0 };
+export function inputVec() {
+  if (window.__ai) return window.__ai; // debug/test hook
+  let kx = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0), kz = (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0);
+  if (kx || kz) { const l = Math.hypot(kx, kz); _iv.x = kx / l; _iv.z = kz / l; return _iv; }
+  if (joy.id !== null) { const l = Math.hypot(joy.x, joy.y); if (l > .12) { const m = Math.min(1, (l - .12) / .7); _iv.x = joy.x / l * m; _iv.z = joy.y / l * m; return _iv; } }
+  _iv.x = _iv.z = 0; return _iv;
+}
+export const inputActive = () => { const v = inputVec(); return v.x !== 0 || v.z !== 0; };
+
+/* =====================================================================
+   QUESTS / EVENTS
+   ===================================================================== */
+export let lastQuestKey = '';
+export let panelPad = null, padDismissed = null;
+export function clearPadDismissed() { padDismissed = null; }
+export function resetQuestUI() { lastQuestKey = ''; questHold = 0; }
+export function setResetting(v) { resetting = v; }
+export const curQuest = () => QUESTS[store.si][store.st.q];
+export function emit(type, data) {
+  const q = curQuest(); if (!q || q.type !== type) return;
+  if (type === 'deliver' && q.item && data.item !== q.item) return;
+  if (['deliver', 'collect', 'sell', 'clean'].includes(type)) store.st.qp += data.n || 1;
+}
+export function questProgress(q) {
+  const st = store.st;
+  switch (q.type) {
+    case 'unlock': return [(q.id.startsWith('cash:') ? st.cashiers[q.id.slice(5)] : store.isUnlocked(q.id)) ? 1 : 0, 1];
+    case 'upgrade': return [st.upg[q.key] - UPG[q.key].start, q.n - UPG[q.key].start];
+    case 'level': return [Math.min(q.n, store.ents[q.id] ? store.ents[q.id].level : 0), q.n];
+    case 'complete': return [Math.floor(store.progress() * 100), 100];
+    case 'expand': return [st.done ? 1 : 0, 1];
+    default: return [Math.min(st.qp, q.n), q.n];
+  }
+}
+export let questHold = 0;
+export function updateQuest(dt = 0) {
+  if (questHold > 0) { questHold -= dt; return; }
+  const q = curQuest(), el = $('quest');
+  if (!q) { el.classList.add('hide'); return; }
+  const key = store.si + ':' + store.st.q;
+  if (key !== lastQuestKey) {
+    lastQuestKey = key; $('qicon').textContent = q.icon; $('qtext').textContent = q.text;
+    $('qrew').textContent = fmt(Math.round(q.r * store.mult)); el.querySelector('.qr').style.display = q.r ? '' : 'none';
+    el.classList.remove('hide');
+  }
+  const [a, b] = questProgress(q); $('qbar').style.width = clamp(a / b, 0, 1) * 100 + '%';
+  $('qnum').textContent = q.type === 'collect' ? `$${fmt(a)}/${fmt(b)}` : `${a}/${b}`;
+  if (a >= b) {
+    const rw = Math.round(q.r * store.mult);
+    store.st.q++; store.st.qp = 0;
+    if (rw > 0) { save.cash += rw; bumpCash(); floatText(`+$${fmt(rw)}`, P.pos.clone().setY(2.6), 'g'); }
+    Sfx.play('quest'); confetti(P.pos.x, 2, P.pos.z, 26);
+    el.classList.add('hide'); lastQuestKey = ''; questHold = .55; writeSave();
+  }
+}
+// guide arrow + target marker
+export let guide, marker;
+export function initGuide() {
+  const sh = new THREE.Shape(); sh.moveTo(0, .5); sh.lineTo(.38, .05); sh.lineTo(.15, .05); sh.lineTo(.15, -.4); sh.lineTo(-.15, -.4); sh.lineTo(-.15, .05); sh.lineTo(-.38, .05); sh.closePath();
+  const a = new THREE.Mesh(new THREE.ShapeGeometry(sh), new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: .95, depthWrite: false })); a.rotation.x = -PI / 2;
+  guide = new THREE.Group(); guide.add(a); guide.renderOrder = 5; scene.add(guide);
+  marker = new THREE.Group(); const cone = mesh(new THREE.ConeGeometry(.28, .55, 4), new THREE.MeshBasicMaterial({ color: '#ffd23f' }), false); cone.rotation.x = PI; marker.add(cone); scene.add(marker);
+}
+export function questTarget(q, out) {
+  if (!q) return null; const S = store, t = P.stack.curType();
+  switch (q.type) {
+    case 'unlock': { const z = S.uz[q.id]; return z ? out.set(z.x, 0, z.z) : null; }
+    case 'level': { const z = S.uz['lv:' + q.id]; return z ? out.set(z.x, 0, z.z) : null; }
+    case 'expand': { const z = S.uz.expand; return z ? out.set(z.x, 0, z.z) : null; }
+    case 'deliver': {
+      if (t === q.item && P.stack.n > 0) { const sk = S.sinks.find(s => s.type === q.item && s.ent instanceof Consumer) || S.sinks.find(s => s.type === q.item); return sk ? out.set(sk.zone.x, 0, sk.zone.z) : null; }
+      let so = null; for (const s of S.sources) if (s.type === q.item && (!so || s.stack.n > so.stack.n)) so = s; return so ? out.set(so.zone.x, 0, so.zone.z) : null;
+    }
+    case 'collect': { let p = null; for (const pl of S.piles) if (pl.stack.n > 0 && (!p || pl.total > p.total)) p = pl; return p ? out.set(p.zone.x, 0, p.zone.z) : null; }
+    case 'clean': {
+      if (t === 'trash' && S.trashCan) return out.set(S.trashCan.zone.x, 0, S.trashCan.zone.z);
+      const tb = S.tables.find(x => x.trash.n > 0); return tb ? out.set(tb.def.x, 0, tb.def.z) : null;
+    }
+    case 'upgrade': { const pad = S.ents[['hire', 'sspeed', 'scap', 'mgr'].includes(q.key) ? 'padHR' : 'padP']; return pad && !panelPad ? out.set(pad.def.x, 0, pad.def.z) : null; }
+    case 'sell': { const c = S.consumers.find(c => !c.cashier); return c && !c.manned() ? out.set(c.cashZone.x, 0, c.cashZone.z) : null; }
+  }
+  return null;
+}
+export const _gt = V();
+export function updateGuide(dt) {
+  const tg = questTarget(curQuest(), _gt);
+  if (!tg) { guide.visible = marker.visible = false; return; }
+  const dx = tg.x - P.pos.x, dz = tg.z - P.pos.z, d = Math.hypot(dx, dz);
+  guide.visible = d > 2.2; marker.visible = true;
+  if (guide.visible) { guide.position.set(P.pos.x + dx / d * 1.35, .07, P.pos.z + dz / d * 1.35); guide.rotation.y = Math.atan2(-dx, -dz); guide.children[0].material.opacity = .6 + Math.sin(time * 6) * .3; }
+  marker.position.set(tg.x, 2.1 + Math.abs(Math.sin(time * 3.5)) * .35, tg.z); marker.rotation.y += dt * 2;
+}
+
+/* =====================================================================
+   BOOSTERS
+   ===================================================================== */
+// Vật phẩm bổ trợ: xuất hiện trên sàn trong thời gian ngắn, phải TRẢ TIỀN (đứng vào để nạp) mới kích hoạt,
+// hiệu lực BAL.boost.dur giây rồi hết. Nếu hết giờ mà chưa trả đủ thì hoàn lại số tiền đã nạp.
+export const BOOSTS = [
+  { k: 'speed', icon: '🛹', name: 'Ván trượt', desc: 'Tốc độ chạy x2', price: 60 },
+  { k: 'cap', icon: '🧤', name: 'Găng tay khổng lồ', desc: 'Sức chứa x2', price: 60 },
+  { k: 'turbo', icon: '🔥', name: 'Máy siêu tốc', desc: 'Máy móc làm nhanh x2', price: 90 },
+  { k: 'profit', icon: '💎', name: 'Giờ vàng', desc: 'Tiền bán hàng x2', price: 110 },
+];
+// thời lượng lấy từ BAL.boost (theme có thể chỉnh); theme cũng có thể đổi tên/icon/giá qua theme.boosters
+export const Boost = { t: 70, cur: null };
+export const beamMat = new THREE.MeshBasicMaterial({ color: '#fff3a0', transparent: true, opacity: .35, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+export function spawnBoost() {
+  const S = store; let x, z, ok = false;
+  for (let i = 0; i < 50 && !ok; i++) {
+    x = rand(S.B.x0 + 1.6, S.B.x1 - 1.6); z = rand(-4.5, 5.8); ok = S.nav.okW(x, z) && S.nav.okW(x, z + 1.4) && P.pos.distanceTo(V(x, 0, z)) > 3 && !S.zones.some(zz => Math.abs(zz.x - x) < zz.w / 2 + .9 && Math.abs(zz.z - (z + .7)) < zz.d / 2 + 1.5);
+  }
+  if (!ok) return;
+  const type = pick(BOOSTS), g = new THREE.Group(); g.position.set(x, 0, z);
+  const obj = type.k === 'speed' ? buildSkateboard() : type.k === 'cap' ? buildGlove() : type.k === 'turbo' ? buildFlame() : buildGem();
+  if (type.k === 'speed') { obj.rotation.x = -.6; obj.scale.setScalar(1.2); }
+  const holder = new THREE.Group(); holder.add(obj); holder.position.y = .5; g.add(holder);
+  const ring = new THREE.Mesh(PLANE, new THREE.MeshBasicMaterial({ map: T.ring, color: '#ffd23f', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); ring.rotation.x = -PI / 2; ring.scale.setScalar(2.2); ring.position.y = .05; g.add(ring);
+  const fill = new THREE.Mesh(new THREE.CircleGeometry(1, 32), new THREE.MeshBasicMaterial({ color: '#5ee36a', transparent: true, opacity: .55, depthWrite: false })); fill.rotation.x = -PI / 2; fill.position.y = .06; fill.scale.setScalar(.001); g.add(fill);
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(.55, .7, 3, 20, 1, true), beamMat); beam.position.y = 1.5; g.add(beam);
+  S.group.add(g); popIn(g);
+  const price = Math.round(type.price * store.mult * (1 + store.progress() * 1.5));
+  // ô trả tiền nằm ngay trước vật phẩm (vật phẩm lơ lửng phía sau để không che chữ)
+  const tile = new FloorTile(S.group, x, z + 1.4, 1.6, { style: 'boost', icon: type.icon, title: type.name });
+  Boost.cur = { type, g, holder, ring, fill, life: BAL.boost.life, tile, x, z, price, paid: 0, inT: 0, acc: 0 };
+}
+export function updateBoosts(dt) {
+  for (const k in P.boost) P.boost[k] = Math.max(0, P.boost[k] - dt);
+  const b = Boost.cur;
+  if (!b) { Boost.t -= dt; if (Boost.t <= 0) { Boost.t = BAL.boost.every; spawnBoost(); } }
+  else {
+    b.life -= dt; b.holder.rotation.y += dt * 2; b.holder.position.y = .55 + Math.sin(time * 3) * .15; b.ring.material.opacity = .5 + Math.sin(time * 5) * .3;
+    const remain = b.price - b.paid;
+    b.tile.draw(fmtPrice(remain), b.paid / b.price, b.inT > 0 ? Math.min(1, b.inT / PAY_DELAY) : 0, save.cash >= 1, `${b.type.desc} · ${BAL.boost.dur}s (còn ${Math.ceil(b.life)}s)`);
+    if (Math.abs(P.pos.x - b.x) < .85 && Math.abs(P.pos.z - (b.z + 1.4)) < .85) {   // đứng trên ô trả tiền
+      b.inT += dt;
+      if ((b.inT >= PAY_DELAY && Math.hypot(P.vel.x, P.vel.z) < 1.8) || b.inT >= PAY_DELAY * 2.4) {
+        b.acc += dt;
+        while (b.acc >= .05) {
+          b.acc -= .05; if (save.cash < 1) { b.acc = 0; break; }
+          const step = Math.min(Math.max(1, Math.ceil(b.price / 20)), b.price - b.paid, Math.floor(save.cash));
+          save.cash -= step; b.paid += step; Sfx.play('tick', .8 + b.paid / b.price);
+        }
+        b.fill.scale.setScalar(Math.max(.001, b.paid / b.price));
+      }
+      if (b.paid >= b.price) {
+        Sfx.play('boost'); confetti(b.x, 1, b.z, 30); ringBurst(b.x, b.z, '#ffd23f');
+        P.boost[b.type.k] = Math.min(BAL.boost.dur * 2, P.boost[b.type.k] + BAL.boost.dur);
+        toast(`${b.type.icon} ${b.type.name}: ${b.type.desc} trong ${BAL.boost.dur} giây!`);
+        removeBoost(); return;
+      }
+    } else b.inT = 0;
+    if (b.life <= 0) { if (b.paid > 0) { save.cash += b.paid; bumpCash(); toast('↩️ Vật phẩm biến mất, đã hoàn lại $' + fmt(b.paid)); } removeBoost(); }
+  }
+  let html = '';
+  for (const t of BOOSTS) if (P.boost[t.k] > 0) html += `<div class="bchip" title="${t.desc}"><b>${t.icon}</b>${Math.ceil(P.boost[t.k])}s</div>`;
+  const be = $('boosts'); if (be._h !== html) { be.innerHTML = html; be._h = html; }
+}
+export function removeBoost() { const b = Boost.cur; if (!b) return; store.group.remove(b.g); b.tile.remove(); Boost.cur = null; }
+
+/* =====================================================================
+   UI: HUD, PANEL, MODALS
+   ===================================================================== */
+export let shownCash = -1, cashBumpT = 0;
+export function bumpCash() { cashBumpT = .1; }
+export function updateHUD(dt) {
+  const c = Math.floor(save.cash); if (c !== shownCash) { shownCash = c; $('cashv').textContent = fmt(c); }
+  cashBumpT -= dt; $('cash').classList.toggle('bump', cashBumpT > 0);
+  if ((time * 4 | 0) !== updateHUD._t) {
+    updateHUD._t = time * 4 | 0; const p = store.progress();
+    $('sname').textContent = store.def.icon + ' ' + store.def.name; $('sprog').style.width = (p * 100) + '%'; $('spct').textContent = Math.floor(p * 100) + '%';
+    if (panelPad) renderPanel(true);
+  }
+}
+export let toastT = null;
+export function toast(msg) { const el = $('toast'); el.innerHTML = msg; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 2200); }
+export const upgCost = key => { const u = UPG[key], n = store.st.upg[key] - u.start; return Math.round(u.base * Math.pow(u.g, n) * store.mult); };
+export function openPanel(pad) { panelPad = pad; $('pTitle').textContent = pad.kind === 'padP' ? '💪 Nâng cấp bản thân' : '👥 Quản lý nhân sự'; renderPanel(); $('panel').classList.add('on'); }
+export function closePanel() { panelPad = null; $('panel').classList.remove('on'); }
+export function renderPanel(soft) {
+  if (!panelPad) return; const st = store.st, list = PAD_UPG[panelPad.kind];
+  const html = list.map(k => {
+    const u = UPG[k], l = st.upg[k], mx = l >= u.max, cost = mx ? 0 : upgCost(k), can = !mx && save.cash >= cost;
+    let dots = ''; for (let i = u.start; i < u.max; i++) dots += `<i class="${i < l ? 'on' : ''}"></i>`;
+    return `<div class="ur"><div class="ui">${u.icon}</div><div class="um"><div class="un">${u.name} <span style="color:#999;font-size:13px">Lv${l}</span></div><div class="ud">${u.desc(l)}${mx ? '' : ' → <b style="color:#1fa04a">' + u.desc(l + 1) + '</b>'}</div><div class="dots">${dots}</div></div><button class="buy ${mx ? 'mx' : can ? '' : 'no'}" data-k="${k}">${mx ? 'TỐI ĐA' : `<span class="coin s">$</span>${fmt(cost)}`}</button></div>`;
+  }).join('');
+  const el = $('pList'); if (el._h === html) return; el._h = html; el.innerHTML = html;
+}
+$('pList').addEventListener('click', e => {
+  const b = e.target.closest('.buy'); if (!b) return; const k = b.dataset.k, u = UPG[k], st = store.st;
+  if (st.upg[k] >= u.max) return; const cost = upgCost(k);
+  if (save.cash < cost) { Sfx.play('err'); b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); return; }
+  save.cash -= cost; st.upg[k]++; Sfx.play(k === 'hire' ? 'hire' : 'buy'); confetti(P.pos.x, 2, P.pos.z, 16, .7);
+  if (k === 'hire') { store.addStaff(true); toast('🧑‍🍳 Nhân viên mới đã vào làm!'); }
+  if (k === 'mgr') { store.addCollector(true); toast('🕴️ Quản lý sẽ tự gom tiền cho bạn!'); }
+  emit('upgrade', { key: k }); renderPanel(); writeSave();
+});
+$('pClose').addEventListener('click', () => { padDismissed = panelPad; closePanel(); });
+export function showModal(id) { $(id).classList.add('on'); }
+document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('.modal').classList.remove('on')));
+export function showMsg(icon, title, text, btns) {
+  $('msgIcon').textContent = icon; $('msgTitle').textContent = title; $('msgText').innerHTML = text;
+  const bx = $('msgBtns'); bx.innerHTML = ''; for (const b of btns) { const e = document.createElement('button'); e.className = b.c; e.textContent = b.t; e.onclick = b.f; bx.appendChild(e); }
+  showModal('mMsg');
+}
+export function closeMsg() { $('mMsg').classList.remove('on'); }
+$('bMap').onclick = () => {
+  const L = $('mapList'); L.innerHTML = '';
+  STORES.forEach((s, i) => {
+    const un = save.unlockedStores.includes(i), p = un ? storeProgress(i) : 0, cur = i === store.si;
+    const d = document.createElement('div'); d.className = 'st' + (un ? '' : ' lock') + (cur ? ' cur' : '');
+    d.innerHTML = `<div class="si">${un ? s.icon : '🔒'}</div><div class="sm"><b>${i + 1}. ${s.name}</b><div style="font-size:13px;color:#777;font-weight:700">${un ? (cur ? 'Bạn đang ở đây' : `Thu nhập ~$${fmt(incomePerMin(i))}/phút`) : 'Hoàn thành chi nhánh trước để mở'}</div><div class="pb"><i style="width:${p * 100}%"></i></div></div>`;
+    if (un && !cur) { const b = document.createElement('button'); b.className = 'btn'; b.textContent = 'Đến'; b.onclick = () => { $('mMap').classList.remove('on'); travel(i); }; d.appendChild(b); }
+    L.appendChild(d);
+  });
+  showModal('mMap');
+};
+export function setSound(on) { Sfx.on = on; save.sound = on; $('bSnd').textContent = on ? '🔊' : '🔇'; $('bSnd2').textContent = '🔊 Âm thanh: ' + (on ? 'Bật' : 'Tắt'); }
+$('bSnd').onclick = () => { Sfx.init(); setSound(!Sfx.on); writeSave(); };
+$('bSnd2').onclick = () => { Sfx.init(); setSound(!Sfx.on); writeSave(); };
+$('bSet').onclick = () => showModal('mSet');
+$('bReset').onclick = () => { if (confirm('Xóa toàn bộ tiến trình và chơi lại từ đầu?')) { resetting = true; localStorage.removeItem(SAVE_KEY); location.reload(); } };
+export let resetting = false;

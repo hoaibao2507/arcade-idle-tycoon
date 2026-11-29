@@ -1,0 +1,250 @@
+import { THREE } from './three.js';
+import { animHuman, buildHuman, dress } from './characters.js';
+import { $, at, clamp, cyl, easeOutBack, fmt, mat, mesh, PI, pick, PLANE, rand, randi, scene, Sfx, T, textTex, time, V } from './core.js';
+import { BAL, ITEM, LV, lvKind, profitMul, stationOf, STATIONS } from './data.js';
+import { floatText, Label } from './labels.js';
+import { buildBooth, buildCounter, buildTable, buildTrashCan, makeStationModel } from './models.js';
+import { P } from './player.js';
+import { getItem, launch, releaseItem, Stack, tween } from './stack.js';
+import { emit } from './systems.js';
+import { Cashier } from './workers.js';
+import { Zone } from './zones.js';
+/* =====================================================================
+   ENTITIES
+   ===================================================================== */
+export class Ent {
+  constructor(S, d) {
+    this.S = S; this.def = d; this.rot = d.rot || 0; this.group = new THREE.Group(); this.group.position.set(d.x, 0, d.z); this.group.rotation.y = this.rot;
+    S.group.add(this.group); this.lk = lvKind(d); this.level = S.st.levels[d.id] || 0;
+  }
+  w(lx, lz, out = V()) { const c = Math.cos(this.rot), s = Math.sin(this.rot); return out.set(this.def.x + lx * c + lz * s, 0, this.def.z - lx * s + lz * c); }
+  rect(lx, lz, lw, ld) { const p = this.w(lx, lz), sw = Math.abs(Math.sin(this.rot)) > .5; return { x: p.x, z: p.z, w: sw ? ld : lw, d: sw ? lw : ld }; }
+  addObstacle(lx, lz, lw, ld) { const r = this.rect(lx, lz, lw, ld); this.S.obstacles.push({ x0: r.x - r.w / 2, x1: r.x + r.w / 2, z0: r.z - r.d / 2, z1: r.z + r.d / 2 }); }
+  addZone(kind, lx, lz, lw, ld, o = {}) { const r = this.rect(lx, lz, lw, ld); return new Zone(this.S, kind, r.x, r.z, r.w, r.d, Object.assign({ owner: this }, o)); }
+  applyLevel() { }
+  update(dt) { }
+}
+// cách xếp item trên kệ: item nhỏ/cao (khai báo ITEM[t].grid) xếp lưới, còn lại xếp cột
+export function gridFor(t, cols) { const g = ITEM[t] && ITEM[t].grid; if (g) return Object.assign({ cols: 2, rows: 2, gx: .3, gz: .3 }, g); return { cols: cols || 1, rows: 1, gx: .72, gz: .72 }; }
+
+export class Producer extends Ent {
+  constructor(S, d) {
+    super(S, d); const st = stationOf(d); this.item = d.item || st.item;
+    this.m = makeStationModel(st, d); this.group.add(this.m.g);
+    this.addObstacle(0, .215, 1.9, 1.87);
+    this.out = new Stack(this.group, { type: this.item, pos: V(0, .91, .92), cap: () => LV[this.lk].cap[this.level], grid: gridFor(this.item) });
+    this.zone = this.addZone('pick', 0, 1.75, 1.7, .9, { deco: 'pick' }); this.zone.src = this.out;
+    S.sources.push({ stack: this.out, zone: this.zone, ent: this, type: this.item });
+    this.p = Math.random() * .5;
+    this.fullTag = new Label('<div class="tag">ĐẦY</div>', 'c', o => this.w(0, .3, o).setY(2.75), S); this.fullTag.show(false);
+    this.applyLevel();
+  }
+  applyLevel() { this.m.setLevel(this.level); }
+  update(dt) {
+    const cap = this.out.cap, full = this.out.n + this.out.incoming >= cap;
+    if (!full) {
+      this.p += dt / LV[this.lk].iv[this.level] * (P.boost.turbo > 0 ? 2 : 1);
+      if (this.p >= 1) {
+        this.p = 0; const it = getItem(this.item); scene.add(it); this.w(0, .45, it.position).setY(1.05);
+        launch(it, this.out, { dur: .3, arc: .35, spin: 0 });
+        if (P.pos.distanceToSquared(this.group.position) < 40) Sfx.play('pop', .7);
+      }
+    }
+    this.m.bar.set(full ? 1 : this.p); this.m.bar.fill.material.color.set(full ? '#ff9f1a' : '#4cd964');
+    this.fullTag.show(full);
+    if (this.m.tick) this.m.tick(time + this.def.x, full);   // hiệu ứng riêng của model (vd: lửa trong lò)
+  }
+}
+export class Converter extends Ent {
+  constructor(S, d) {
+    super(S, d); const st = stationOf(d); this.input = d.input || st.input; this.output = d.output || st.output;
+    this.m = makeStationModel(st, d); this.group.add(this.m.g); this.addObstacle(0, 0, 2.2, 1.0);
+    this.inp = new Stack(this.group, { type: this.input, pos: V(-.72, .9, .1), cap: st.inCap || 8, grid: gridFor(this.input) });
+    this.out = new Stack(this.group, { type: this.output, pos: V(.72, .9, .1), cap: () => LV[this.lk].cap[this.level], grid: gridFor(this.output) });
+    this.inZone = this.addZone('drop', -1.65, 0, 1.0, 1.4, { deco: 'drop' }); this.inZone.sinkFor = t => t === this.input ? this.inp : null;
+    this.outZone = this.addZone('pick', 1.65, 0, 1.0, 1.4, { deco: 'pick' }); this.outZone.src = this.out;
+    S.sinks.push({ stack: this.inp, zone: this.inZone, ent: this, type: this.input });
+    S.sources.push({ stack: this.out, zone: this.outZone, ent: this, type: this.output });
+    this.proc = false; this.p = 0; this.applyLevel();
+    this.fullTag = new Label('<div class="tag">ĐẦY</div>', 'c', o => this.w(0, 0, o).setY(2.2), S); this.fullTag.show(false);
+  }
+  applyLevel() { this.m.setLevel(this.level); }
+  update(dt) {
+    const iv = LV[this.lk].iv[this.level] / (P.boost.turbo > 0 ? 2 : 1), pb = this.m.proc;
+    if (!this.proc) {
+      if (this.inp.n > 0 && this.out.n + this.out.incoming < this.out.cap) {
+        const m = this.inp.pop(); launch(m, { pos: o => this.w(0, .12, o).setY(.92) }, { dur: .18, arc: .25, done: releaseItem });
+        this.proc = true; this.p = 0;
+      }
+    } else {
+      this.p += dt / iv; pb.visible = this.p > .15;
+      const k = clamp((this.p - .15) / .7, 0, 1); pb.scale.set(1, Math.max(.05, easeOutBack(k)), 1); pb.rotation.y = (1 - k) * 1.2;
+      if (this.p >= 1) {
+        this.proc = false; pb.visible = false; const b = getItem(this.output); scene.add(b); this.w(0, .12, b.position).setY(.92);
+        launch(b, this.out, { dur: .22, arc: .4 });
+        if (P.pos.distanceToSquared(this.group.position) < 40) Sfx.play('pop', 1.2);
+      }
+    }
+    this.m.bar.set(this.proc ? this.p : 0);
+    this.fullTag.show(this.out.n >= this.out.cap);
+  }
+}
+export class Consumer extends Ent {
+  constructor(S, d) {
+    super(S, d); const st = stationOf(d); this.kind = d.client || st.client || 'walker';
+    const isCounter = st.model !== 'booth';
+    this.m = isCounter ? buildCounter(d.acc.length, !!d.vip, S.def.trim) : buildBooth(d.sign || st.sign, S.def.trim, d.acc.length);
+    this.group.add(this.m.g);
+    if (isCounter) {
+      this.addObstacle(0, 0, 3.6, .9); this.dropZone = this.addZone('drop', -.55, -1.15, 2.1, .9, { deco: 'drop' });
+      this.cashZone = this.addZone('cashier', 1.3, -1.15, 1.1, .9, { deco: 'cash' });
+    } else {
+      this.addObstacle(0, 0, 1.4, 1.0); this.dropZone = this.addZone('drop', 0, -1.15, 1.6, .9, { deco: 'drop' });
+      this.cashZone = this.addZone('cashier', d.cashX ?? 1.3, -.95, 1.0, 1.0, { deco: 'cash' });
+    }
+    this.cashZone.cons = this; this.cashier = null;
+    this.cashLbl = new Label('<div class="tag cash">💁 Đứng đây để tính tiền</div>', 'c', o => o.set(this.cashZone.x, .9, this.cashZone.z), S); this.cashLbl.show(false);
+    this.stocks = {};
+    d.acc.forEach((t, i) => {
+      const sp = this.m.slots[i];
+      this.stocks[t] = new Stack(this.group, { type: t, pos: V(sp.x, sp.y, sp.z), cap: () => LV[this.lk].cap[this.level], grid: gridFor(t, sp.cols) });
+      S.sinks.push({ stack: this.stocks[t], zone: this.dropZone, ent: this, type: t });
+    });
+    this.dropZone.sinkFor = t => this.stocks[t] || null;
+    this.money = new MoneyPile(S, d.money[0], d.money[1]);
+    this.queue = []; this.spawnT = 1.2; this.serveT = 0; S.consumers.push(this);
+    this.applyLevel();
+    if (S.st.cashiers[d.id]) this.addCashier(false);
+  }
+  addCashier(anim) { this.cashier = new Cashier(this.S, this, anim); this.S.workers.push(this.cashier); this.cashZone.decoM.visible = false; }
+  manned() { return (this.cashier && this.cashier.atPost) || this.cashZone.contains(P.pos); }
+  applyLevel() { this.m.setLevel(this.level); }
+  tables() { return (this.def.tables || []).map(id => this.S.ents[id]).filter(Boolean); }
+  maxQ() { return this.kind === 'walker' ? 6 : this.kind === 'car' ? 4 : 5; }
+  availTypes() { return this.def.acc.filter(t => this.S.hasSource(t)); }
+  faceAngle() { return this.rot + PI; }
+  queuePos(i, out) {
+    if (this.kind === 'walker') return this.w(0, 1.25 + i * .95, out);
+    const L = this.def.lane; return out.set(L.x, 0, L.stop + i * (this.kind === 'car' ? 3.4 : 2.3));
+  }
+  canSpawn() {
+    if (this.kind === 'walker') return true;
+    const last = this.queue[this.queue.length - 1]; return !last || last.z < 21 - last.spacing;
+  }
+  // đơn hàng: món chính = acc[0]; khách VIP / orderAll mua đủ mọi món; xe máy mua sỉ món đầu tiên
+  makeOrder(types) {
+    const p = this.S.progress(), need = {}, main = this.def.acc[0], all = this.def.vip || this.def.orderAll || stationOf(this.def).orderAll;
+    if (all) { for (const t of types) need[t] = t === main ? randi(1, 2) : 1; }
+    else if (this.kind === 'car') { for (const t of types) need[t] = t === main ? randi(1, 2 + Math.floor(p * 2)) : randi(1, 2); }
+    else if (this.kind === 'bike') { need[types[0]] = randi(2, 3 + Math.floor(p * 3)); }
+    else if (types.length === 1) need[types[0]] = randi(1, 2 + Math.floor(p * 2.6));
+    else for (const t of types) if (Math.random() < .7) need[t] = randi(1, 2);
+    if (!Object.keys(need).length) need[types[0]] = 1;
+    return need;
+  }
+  nextNeed(c) { for (const t in c.need) if (c.need[t] > 0 && this.stocks[t] && this.stocks[t].n > 0) return t; return null; }
+  update(dt) {
+    this.spawnT -= dt;
+    if (this.spawnT <= 0) {
+      const base = BAL.spawn[this.kind] || 5;
+      this.spawnT = base * LV[this.lk].spawn[this.level] * rand(.8, 1.25);
+      const types = this.availTypes();
+      if (types.length && this.queue.length < this.maxQ() && this.canSpawn()) this.S.spawnClient(this, types);
+    }
+    const c = this.queue[0], ready = c && c.ready(), manned = this.manned();
+    this.cashLbl.show(!!ready && !manned && !this.cashier);
+    if (this.cashier) this.cashier.busy = !!ready;
+    if (ready && manned) {
+      this.serveT -= dt;
+      if (this.serveT <= 0) {
+        const t = this.nextNeed(c);
+        if (t) { const m = this.stocks[t].pop(); c.receive(m, t); this.serveT = LV[this.lk].serve[this.level]; if (P.pos.distanceToSquared(this.group.position) < 60) Sfx.play('serve'); }
+      }
+      if (!c.paid && c.pending === 0 && Object.values(c.need).every(v => v <= 0)) {
+        c.paid = true; this.pay(c); this.queue.shift(); c.onPaid();
+      }
+    } else this.serveT = Math.min(this.serveT, .15);
+  }
+  pay(c) {
+    let items = 0, value = 0;
+    for (const t in c.order) { items += c.order[t]; value += c.order[t] * ITEM[t].price; }
+    value = Math.max(1, Math.round(value * this.S.mult * profitMul(this.S.st.upg.profit) * (this.def.mult || 1) * (c.dine && c.seat ? 1.5 : 1) * (P.boost.profit > 0 ? 2 : 1)));
+    const n = clamp(Math.ceil(value / (6 * this.S.mult)), 1, 6), each = Math.floor(value / n);
+    const from = c.payPos(V());
+    for (let i = 0; i < n; i++) this.money.add(i === n - 1 ? value - each * (n - 1) : each, from, i * .06);
+    this.S.st.sold += items; emit('sell', { n: items });
+    if (P.pos.distanceToSquared(this.group.position) < 80) Sfx.play('pay');
+    const e = c.wait < 9 ? '😍' : c.wait < 18 ? '🙂' : '😤';
+    floatText(e, from.clone().setY(2.3), 'e');
+  }
+}
+export class MoneyPile {
+  constructor(S, x, z) {
+    this.S = S; this.g = new THREE.Group(); this.g.position.set(x, .02, z); S.group.add(this.g);
+    this.stack = new Stack(this.g, { type: 'bill', cap: 1e9, grid: { cols: 2, rows: 3, gx: .46, gz: .26 } });
+    this.zone = new Zone(S, 'money', x, z, 1.9, 1.9, { pile: this }); this.total = 0; S.piles.push(this);
+    this.label = new Label('', 'c', o => o.set(x, .55 + Math.ceil(this.stack.n / 6) * .042, z), S); this.label.show(false);
+  }
+  add(value, from, delay = 0) {
+    this.total += value; const b = getItem('bill'); scene.add(b); b.position.copy(from);
+    if (this.stack.n + this.stack.incoming >= 72) {
+      const tgt = this.stack.items[this.stack.items.length - 1 - randi(0, 5)];
+      if (tgt) { tgt.userData.value += value; launch(b, { pos: o => tgt.getWorldPosition(o) }, { dur: .38, arc: 1.1, delay, done: releaseItem }); return; }
+    }
+    b.userData.value = value; launch(b, this.stack, { dur: .4, arc: 1.2, delay });
+  }
+  update() {
+    const show = this.stack.n > 0 && this.total > 0; this.label.show(show);
+    if (show) this.label.set(`<div class="mtag"><span class="coin s">$</span>${fmt(this.total)}</div>`);
+  }
+}
+export class Table extends Ent {
+  constructor(S, d) {
+    super(S, d); this.m = buildTable(!!d.vip); this.group.add(this.m.g); this.addObstacle(0, 0, .95, .95);
+    this.trash = new Stack(this.group, { type: 'trash', pos: V(0, .78, 0), cap: 99 });
+    const c = this.w(0, 0);
+    this.seats = [-1, 1].map(s => { const p = this.w(.95 * s, 0); return { x: p.x, z: p.z, face: Math.atan2(c.x - p.x, c.z - p.z), food: new Stack(this.group, { pos: V(.3 * s, .78, 0), cap: 9 }), by: null }; });
+    this.zone = this.addZone('table', 0, 0, 2.8, 2.1); this.zone.table = this; this.reserved = false; S.tables.push(this);
+    this.tag = new Label('<div class="emo">🧽</div>', '', o => o.set(d.x, 1.75 + this.trash.height(), d.z), S); this.tag.show(false);
+  }
+  addTrash(n) { for (let i = 0; i < n; i++) { const m = getItem('trash'); this.trash.place(m); } }
+  update() { this.tag.show(this.trash.n > 0); if (this.trash.n === 0) this.reserved = false; }
+}
+export class TrashCan extends Ent {
+  constructor(S, d) { super(S, d); this.m = buildTrashCan(); this.group.add(this.m.g); this.addObstacle(0, 0, .8, .8); this.zone = this.addZone('trash', 0, 0, 1.8, 1.8, { deco: 'drop' }); S.trashCan = this; }
+  dump(m) {
+    launch(m, { pos: o => o.set(this.def.x, 1.0, this.def.z) }, { dur: .24, arc: .7, done: mm => { releaseItem(mm); this.bounce(); } });
+  }
+  bounce() { if (this.b) return; this.b = true; tween(.28, k => { this.m.lid.rotation.x = -Math.sin(k * PI) * .9; }, () => { this.b = false; }); Sfx.play('trash'); }
+}
+export class Pad extends Ent {
+  constructor(S, d) {
+    super(S, d); this.kind = d.k; const col = d.k === 'padP' ? '#ffb400' : '#4c9bff';
+    const ring = new THREE.Mesh(PLANE, new THREE.MeshBasicMaterial({ map: T.ring, color: col, transparent: true, depthWrite: false })); ring.rotation.x = -PI / 2; ring.scale.setScalar(2.1); at(ring, 0, .04, 0); this.group.add(ring); this.ring = ring;
+    const disc = mesh(new THREE.CircleGeometry(.85, 32), new THREE.MeshStandardMaterial({ color: col, transparent: true, opacity: .35 }), false); disc.rotation.x = -PI / 2; at(disc, 0, .035, 0); this.group.add(disc);
+    this.icon = new THREE.Group(); at(this.icon, 0, 1.25, 0); this.group.add(this.icon);
+    if (d.k === 'padP') {
+      const a = new THREE.Group(); a.add(at(cyl(.12, .12, .5, '#ffcf3f', 12, { m: .5, r: .3 }), 0, -.1, 0)); a.add(at(mesh(new THREE.ConeGeometry(.3, .4, 16), mat('#ffcf3f', { m: .5, r: .3 })), 0, .35, 0)); this.icon.add(a);
+    } else {
+      const h = buildHuman(); dress(h, { skin: '#f3c7a5', shirt: '#2d8cf0', pants: '#2c3e50', hat: 'cap', hatColor: '#1e5fb4', apron: true }); h.root.scale.setScalar(.55); at(h.root, 0, -.6, 0); this.icon.add(h.root); this.mini = h;
+    }
+    this.zone = this.addZone('pad', 0, 0, 1.9, 1.9, { pad: this });
+    // chữ vẽ thẳng trên sàn, phía trước ô
+    const txt = new THREE.Mesh(PLANE, new THREE.MeshBasicMaterial({ map: textTex(d.k === 'padP' ? 'NÂNG CẤP' : 'NHÂN SỰ', 256, 72, 'rgba(0,0,0,.5)', '#ffffff', 40), transparent: true, depthWrite: false }));
+    txt.rotation.x = -PI / 2; txt.scale.set(1.6, .45, 1); at(txt, 0, .045, 1.3); this.group.add(txt);
+  }
+  update(dt) {
+    this.icon.rotation.y += dt * 1.5; this.icon.position.y = 1.25 + Math.sin(time * 2.5) * .1;
+    this.ring.material.opacity = .6 + Math.sin(time * 3) * .3;
+    if (this.mini) animHuman(this.mini, dt, .6, false);
+  }
+}
+
+
+// Khu mở rộng: khi entity này được "mở khóa" thì rào công trường biến mất (xem areas.js)
+export class AreaEnt extends Ent {
+  constructor(S, d) { super(S, d); S.openArea(d, !S.booting); }
+}
+
+// role (khai báo trong STATIONS) -> lớp hành vi
+export const ROLE_CLASS = { producer: Producer, converter: Converter, consumer: Consumer, table: Table, trash: TrashCan, pad: Pad, area: AreaEnt };

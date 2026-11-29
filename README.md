@@ -1,0 +1,202 @@
+# Arcade Idle Tycoon 3D
+
+Game arcade-idle 3D chạy trên trình duyệt (Three.js), là **web tĩnh**: không backend, không database,
+không bước build. Code chia thành **engine** (luật chơi chung) và **theme** (nội dung từng chủ đề).
+
+Vòng chơi chung: **máy sản xuất → bê hàng ra quầy → đứng tính tiền → thu tiền → mở khóa / nâng cấp →
+mở rộng mặt bằng → thuê người để tự động hóa → mở chi nhánh mới**.
+
+Theme có sẵn: 🍕 **Pizza** (4 cửa hàng) và ☕ **Cà phê** (2 cửa hàng). Đổi trong ⚙️ Cài đặt hoặc mở `/?theme=coffee`.
+
+---
+
+## Chạy trên máy
+
+Dự án dùng ES module nên cần một web server tĩnh (mở thẳng file `index.html` sẽ không chạy). Chọn một cách:
+
+| Có sẵn | Lệnh |
+|---|---|
+| Chỉ có Windows | `powershell -ExecutionPolicy Bypass -File tools\dev-server.ps1` |
+| Node.js | `npm run dev` (hoặc `npx serve .`) |
+| Python | `python -m http.server 8765` |
+| VS Code | extension **Live Server** → "Go Live" |
+
+Sau đó mở http://localhost:8765
+
+## Deploy
+
+**Vercel**
+1. Đẩy code lên GitHub.
+2. Vào vercel.com → *Add New Project* → chọn repo.
+3. Framework Preset: **Other**, không cần Build Command, Output Directory để mặc định → *Deploy*.
+
+**GitHub Pages**
+1. Đẩy code lên nhánh `main`.
+2. Vào repo → *Settings → Pages → Source*: chọn **GitHub Actions**.
+3. Workflow `.github/workflows/pages.yml` tự deploy mỗi lần push.
+
+Mọi đường dẫn trong code đều là đường dẫn tương đối, nên chạy được cả ở `user.github.io/ten-repo/`.
+
+---
+
+## Cấu trúc thư mục
+
+```
+arcade-idle-tycoon/
+index.html               khung HTML (HUD, bảng, modal) + importmap Three.js
+src/
+  main.js                điểm vào: chọn theme → import theme → startGame()
+  config.js              theme mặc định + danh sách theme trong Cài đặt
+  styles/main.css        giao diện HUD
+  engine/                ENGINE – dùng chung cho mọi theme
+    three.js             nạp Three.js (+ RoundedBoxGeometry) – nơi duy nhất import 'three'
+    api.js               ★ API công khai cho theme (defineTheme, mat, rbox, buildMachine…)
+    data.js              registry theme, cân bằng mặc định (BAL), nâng cấp (UPG), nhiệm vụ tự sinh
+    core.js              tiện ích, âm thanh, renderer/camera, vật liệu, texture canvas
+    save.js              lưu localStorage (mỗi theme 1 khóa)
+    stack.js             pool vật phẩm, tween, hạt, xếp chồng & bay vật phẩm
+    characters.js        nhân vật low-poly + hoạt ảnh
+    nav.js               lưới tìm đường A*
+    labels.js            nhãn HTML nổi (bong bóng gọi món, tag "ĐẦY"…)
+    models.js            model dựng sẵn: machine / display / workbench, quầy, booth, bàn, xe…
+    zones.js             ô tương tác + ô mua vẽ trên sàn (FloorTile, UnlockZone)
+    areas.js             khu mở rộng mặt bằng (rào công trường)
+    entities.js          Producer / Converter / Consumer / Table / TrashCan / Pad / AreaEnt
+    clients.js           khách đi bộ, ô tô, xe máy
+    workers.js           nhân viên (task manager), thu ngân, quản lý thu tiền
+    player.js            người chơi + tương tác
+    store.js             dựng cửa hàng từ dữ liệu + môi trường xung quanh
+    systems.js           input, nhiệm vụ, vật phẩm bổ trợ, HUD / bảng nâng cấp
+    game.js              vòng lặp, chuyển cửa hàng, khởi động
+  themes/
+    pizza/theme.js       theme Pizza (có model lò nướng tự viết)
+    coffee/theme.js      theme Cà phê (chỉ dùng model có sẵn)
+tools/dev-server.ps1     server tĩnh cho Windows (không cần cài gì)
+vercel.json, .github/workflows/pages.yml   cấu hình deploy
+```
+
+Quy ước code: mỗi file là một ES module, `import` rõ ràng những gì dùng. Theme **chỉ** import từ `engine/api.js`.
+
+---
+
+## Cơ chế chính (engine)
+
+- **Ô mua trên sàn.** Mọi thứ phải trả tiền (mở khóa, nâng cấp máy, thuê thu ngân, mở rộng, chi nhánh mới,
+  vật phẩm bổ trợ) là một ô vuông vẽ thẳng lên mặt sàn, trên đó có biểu tượng, tên và giá. Người chơi đứng
+  vào ô khoảng **0,5 giây** (vòng tròn nạp chạy hết) thì mới bắt đầu trừ tiền, nên đi ngang qua không bị mất
+  tiền. Chỉnh độ trễ bằng `PAY_DELAY` trong `zones.js`.
+- **Mở rộng mặt bằng.** Mỗi cửa hàng có thể có một hoặc nhiều khu mở rộng (entity `k: 'area'`). Khi chưa mua,
+  khu đó bị rào lại như công trường. Mua xong thì rào biến mất, khu trở thành chỗ đi được, và các bàn ghế / máy
+  bên trong lần lượt hiện ô mua.
+- **Tự động hóa dần.**
+  1. Ban đầu phải tự đứng ô TÍNH TIỀN để bán.
+  2. Thuê **thu ngân** cho từng quầy.
+  3. Thuê **nhân viên** để tự tiếp hàng và dọn bàn.
+  4. Thuê **quản lý** để tự gom tiền.
+- **Chuỗi chi nhánh.** Xong 100% thì trả tiền mở chi nhánh mới. Chi nhánh cũ định kỳ gửi xe chở tiền về,
+  và vẫn tính tiền khi người chơi offline.
+
+---
+
+## Tạo theme mới
+
+1. Copy `src/themes/coffee` thành `src/themes/<id>`.
+2. Sửa `theme.js`: `id`, `strings`, `items`, `stations`, `stores`.
+3. Thêm `{ id, name, icon }` vào `src/config.js`.
+4. Mở `/?theme=<id>`. Nếu khai báo sai, màn hình chờ và Console báo lỗi cụ thể.
+
+```js
+import { defineTheme, THREE, mat, PI } from '../../engine/api.js';
+
+defineTheme({
+  id: 'bubbletea',
+  strings:  { title, pageTitle, loadingIcon, loading, chainTitle, finalGoal, winTitle, winText },
+  outfits:  { player, staff, cashier, collector, rider },
+  balance:  { costScale: 1.5, spawn: { walker: 4.6, car: 6.5, bike: 7 } },   // ghi đè BAL (data.js)
+  upgrades: { hire: { name: 'Thuê pha chế' } },
+  boosters: [{ k: 'turbo', name: 'Máy lắc siêu tốc' }],
+  init() { /* tạo texture / geometry cho item */ },
+  items: { ... }, stations: { ... }, stores: [ ... ],
+});
+```
+
+### `items`
+```js
+milktea: { h: .26, price: 4, icon: '🧋', name: 'Trà sữa', grid: { cols: 2, rows: 2 }, build: () => mesh },
+trash:   { name: 'Ly bẩn' },   // item có sẵn "trash" / "bill" có thể ghi đè một phần
+```
+`h` là chiều cao một món khi xếp chồng. Mesh có gốc toạ độ ở **đáy**.
+
+### `stations` – `role` quyết định hành vi
+
+| role | Hành vi | Cần khai báo |
+|---|---|---|
+| `producer` | tự sinh `item` theo chu kỳ | `item`, `model`, `lv: { max, iv[], cap[], base }` |
+| `converter` | `input` → `output` | `input`, `output`, `model`, `lv`, `inCap` |
+| `consumer` | quầy bán | có sẵn `counter` (khách đi bộ), `drive` (ô tô), `dock` (xe máy) |
+| `table` / `trash` / `pad` | bàn, thùng rác, ô nâng cấp | có sẵn `table`, `trash`, `padP`, `padHR` |
+| `area` | khu mở rộng mặt bằng | có sẵn `area` |
+
+`model` có 2 cách:
+- Dựng sẵn: `{ type: 'machine' | 'display' | 'workbench', color, label, item }`.
+- Tự viết: `(def, station) => ({ g, bar: progressBar(g, y), setLevel(l), tick?(t, full) })`.
+
+### `stores`
+
+Bản đồ: `x` từ trái sang phải (mặt bằng gốc -10..10), `z` từ trong ra ngoài (-8 là tường sau, 7 là mặt tiền).
+
+```js
+{
+  name, icon, sign, floor: [c1, c2], wall, trim, door, sides: [-1, 1],
+  rest: [x, z], expand: [x, z], van: [x, z], expandCost,
+  laneR / laneL,
+  ents: [ ... ],          // THỨ TỰ = thứ tự mở khóa (mỗi lúc hiện 2 ô kế tiếp)
+  quests: [ ... ],        // tuỳ chọn – bỏ trống thì engine tự sinh
+}
+```
+
+| Trường entity | Ý nghĩa |
+|---|---|
+| `id`, `k`, `x`, `z`, `rot` | mã, loại trạm, vị trí, hướng |
+| `cost` | giá mở khóa (0 là có sẵn), nhân `BAL.costScale` |
+| `up: [x,z]` | ô nâng cấp cấp máy |
+| `item` / `acc` | sản phẩm (producer) / món bán (consumer, món đầu là món chính) |
+| `money`, `hire`, `hireCost` | chỗ tiền rơi, ô thuê thu ngân |
+| `tables`, `dine`, `vip`, `mult` | bàn của quầy, tỉ lệ ngồi ăn, VIP |
+| `lane: { x, stop }` | làn xe (drive / dock) |
+| `rect: [x0,z0,x1,z1]` | (chỉ `k: 'area'`) vùng được mở rộng |
+| `name`, `icon` | tên / biểu tượng riêng |
+
+**Khu mở rộng**, ví dụ thêm phòng ăn bên phải:
+```js
+{ id: 'room2', k: 'area', name: 'Phòng ăn mở rộng', rect: [10, -8, 16.5, 7], x: 8.6, z: -2.3, cost: 600 },
+{ id: 't5', k: 'table', x: 12.2, z: 1.5, cost: 250 },   // nằm trong rect → chỉ hiện ô mua sau khi mở khu
+```
+- Ô mua `(x, z)` phải nằm **ngoài** `rect`, ở phần đã mở.
+- Tường và sàn tự nới theo các khu mở rộng.
+- Nếu cửa hàng có làn xe thì mở rộng về phía không có làn.
+- Nhớ thêm id bàn mới vào `tables` của quầy.
+
+### Nhiệm vụ
+
+`type`:
+- `deliver` (item, n)
+- `sell` (n)
+- `collect` (n)
+- `clean` (n)
+- `unlock` (id, hoặc `cash:<id>`)
+- `upgrade` (key, n)
+- `level` (id, n)
+- `complete`
+- `expand`
+
+Thêm `icon`, `text` và `r` (thưởng).
+
+---
+
+## Debug
+Trong Console:
+- `__game.store`: cửa hàng hiện tại
+- `__game.save`: dữ liệu lưu
+- `__game.step(n)`: chạy n khung hình
+- `__game.reset()`: xóa tiến trình theme hiện tại
