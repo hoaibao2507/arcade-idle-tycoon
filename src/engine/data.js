@@ -4,6 +4,7 @@ import { store, tick } from './game.js';
 import { IG } from './stack.js';
 import { Store } from './store.js';
 import { BOOSTS } from './systems.js';
+import { EVENTS } from './events.js';
 /* =====================================================================
    ENGINE · DATA REGISTRY & THEME API
    ---------------------------------------------------------------------
@@ -37,7 +38,14 @@ export const BAL = {
   spawn: { walker: 4.6, car: 6.5, bike: 7 },       // giây giữa 2 khách
   boost: { dur: 30, life: 25, every: 75, first: 70 },
   offlineRate: .1, offlineCapMin: 120,
+  // Danh tiếng: XP cần để đạt ★1..★5; mỗi sao +priceStep giá bán, khách đến nhanh hơn spawnStep
+  rep: { stars: [40, 150, 380, 800, 1500], priceStep: .06, spawnStep: .04, reward: 60, quest: 3, happy: 2, ok: 1 },
+  // Sự kiện ngẫu nhiên: lần đầu sau `first` giây, sau đó mỗi `every` giây (ngẫu nhiên trong khoảng)
+  event: { first: 45, every: [70, 110], minUnlocked: 2 },
+  staffReq: 2,                                     // số nhân viên phục vụ cần có để chi nhánh "tự động hoàn toàn" (store.staffReq ghi đè)
 };
+export const starOf = xp => { let s = 0; for (const t of BAL.rep.stars) if (xp >= t) s++; return s; };
+export const repMul = s => 1 + BAL.rep.priceStep * s;
 export const playerCapAt = l => BAL.capTable[Math.min(BAL.capTable.length, l) - 1];
 export const playerSpeed = l => BAL.playerSpeed[0] + BAL.playerSpeed[1] * (l - 1);
 export const profitMul = l => 1 + BAL.profitStep * (l - 1);
@@ -120,27 +128,32 @@ export function genQuests(si) {
   q.push({ type: 'sell', n: 10, icon: '💁', text: 'Đứng ở ô TÍNH TIỀN, bán 10 món' });
   const locked = d.ents.filter(e => e.cost > 0);
   const firstProd = d.ents.find(e => roleOf(e) === 'producer');
+  let starQ = 0;
   locked.forEach((e, i) => {
+    if (e.star > starQ) { starQ = e.star; q.push({ type: 'star', n: e.star, icon: '⭐', text: `Đạt ★${e.star} danh tiếng để mở ${entName(e)}` }); }
     q.push({ type: 'unlock', id: e.id, icon: entIcon(e), text: 'Mở khóa ' + entName(e) });
+    if (e.k === 'padHR') q.push({ type: 'event', n: 1, icon: '🎉', text: 'Hoàn thành 1 sự kiện đặc biệt' });
     if (i === 1) for (const c of d.ents.filter(c => c.hire && c.cost === 0)) q.push({ type: 'unlock', id: 'cash:' + c.id, icon: '💁', text: 'Thuê Thu ngân cho ' + entName(c) });
     if (e.hire) q.push({ type: 'unlock', id: 'cash:' + e.id, icon: '💁', text: 'Thuê Thu ngân cho ' + entName(e) });
     if (e.k === 'padP') q.push({ type: 'upgrade', key: 'speed', n: 3, icon: '👟', text: 'Nâng Tốc độ chạy lên Lv3' });
-    if (e.k === 'padHR') { q.push({ type: 'upgrade', key: 'hire', n: 2, icon: '🧑‍🍳', text: 'Thuê 2 nhân viên phục vụ' }); q.push({ type: 'upgrade', key: 'mgr', n: 1, icon: '🕴️', text: 'Thuê Quản lý tự gom tiền' }); }
+    if (e.k === 'padHR') { const sr = d.staffReq ?? BAL.staffReq; q.push({ type: 'upgrade', key: 'hire', n: sr, icon: '🧑‍🍳', text: `Thuê ${sr} nhân viên phục vụ` }); q.push({ type: 'upgrade', key: 'mgr', n: 1, icon: '🕴️', text: 'Thuê Quản lý tự gom tiền' }); }
     const cl = roleOf(e) === 'consumer' ? (e.client || stationOf(e).client) : null;
     if (cl === 'car') q.push({ type: 'sell', n: 40, icon: entIcon(e), text: 'Phục vụ khách bán 40 món' });
     if (cl === 'bike' && e.acc) q.push({ type: 'deliver', item: e.acc[0], n: 10, icon: ITEM[e.acc[0]].icon, text: `Mang 10 ${ITEM[e.acc[0]].name} ra quầy/kệ` });
     if (i === 2 && firstProd) q.push({ type: 'level', id: firstProd.id, n: 1, icon: '⬆️', text: 'Nâng cấp ' + entName(firstProd) });
     if (e.vip) q.push({ type: 'sell', n: 30, icon: '👑', text: 'Bán 30 món' });
   });
-  q.push({ type: 'complete', icon: '⭐', text: 'Hoàn thiện 100% cửa hàng' });
-  q.push({ type: 'expand', icon: last ? '🏆' : '🔑', text: last ? STR('finalGoal') : 'Mở chi nhánh mới', r: 0 });
+  if ((d.starReq || 0) > starQ) q.push({ type: 'star', n: d.starReq, icon: '⭐', text: `Đạt ★${d.starReq} danh tiếng` });
+  q.push({ type: 'complete', icon: '🏁', text: 'Tự động hóa 100% (bấm thanh % xem còn thiếu gì)' });
+  q.push({ type: 'expand', icon: last ? '🏆' : '🔑', text: last ? STR('finalGoal') : 'Về đích: mở chi nhánh mới', r: 0 });
   return q;
 }
 
 /* ---------- Kích hoạt theme: gộp dữ liệu theme với mặc định của engine ---------- */
 export function prepareTheme() {
   if (!THEME) throw new Error('Chưa có theme nào gọi defineTheme()');
-  Object.assign(BAL, THEME.balance || {});
+  for (const [k, v] of Object.entries(THEME.balance || {}))   // gộp sâu 1 cấp cho các nhóm (rep, event, boost, spawn)
+    BAL[k] = (v && typeof v === 'object' && !Array.isArray(v) && BAL[k] && typeof BAL[k] === 'object' && !Array.isArray(BAL[k])) ? Object.assign({}, BAL[k], v) : v;
   for (const k in (THEME.upgrades || {})) UPG[k] = Object.assign({}, UPG[k], THEME.upgrades[k]);
   OUTFITS = {}; for (const k in DEFAULT_OUTFITS) OUTFITS[k] = Object.assign({}, DEFAULT_OUTFITS[k], (THEME.outfits || {})[k]);
   if (THEME.init) THEME.init();                       // theme tạo texture / geometry riêng
@@ -154,6 +167,7 @@ export function prepareTheme() {
   STORES = THEME.stores;
   QUESTS = STORES.map((s, i) => (s.quests || genQuests(i)).map((q, j) => ({ ...q, r: q.r ?? Math.round(8 + j * 4) })));
   for (const b of (THEME.boosters || [])) { const o = BOOSTS.find(x => x.k === b.k); if (o) Object.assign(o, b); }
+  for (const k in (THEME.events || {})) { const o = EVENTS.find(x => x.k === k); if (o) Object.assign(o, THEME.events[k]); }
   document.title = STR('pageTitle');
   validateTheme();
 }
@@ -167,6 +181,7 @@ export function validateTheme() {
     if (st.role === 'consumer' && !e.money) err.push(`Store ${si}: "${e.id}" thiếu vị trí money`);
     if (st.role === 'area' && (!Array.isArray(e.rect) || e.rect.length !== 4 || !(e.cost > 0))) err.push(`Store ${si}: khu mở rộng "${e.id}" cần rect [x0,z0,x1,z1] và cost > 0`);
     if (st.role === 'area' && e.rect && e.rect[0] <= e.x && e.x <= e.rect[2] && e.rect[1] <= e.z && e.z <= e.rect[3]) err.push(`Store ${si}: ô mua của khu "${e.id}" (x,z) phải nằm NGOÀI rect của khu`);
+    if (e.star != null && !(e.star >= 1 && e.star <= BAL.rep.stars.length)) err.push(`Store ${si}: "${e.id}" có star=${e.star} – phải từ 1 tới ${BAL.rep.stars.length}`);
     if ((s.laneR && e.rect && e.rect[2] > 10) || (s.laneL && e.rect && e.rect[0] < -10)) err.push(`Store ${si}: khu "${e.id}" chồng lên làn xe – hãy mở rộng về phía không có làn`);
   }));
   if (err.length) { console.error('[THEME]', err.join('\n')); throw new Error('Theme lỗi:\n' + err.join('\n')); }

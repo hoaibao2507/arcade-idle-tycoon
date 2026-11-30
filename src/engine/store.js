@@ -2,7 +2,7 @@ import { THREE } from './three.js';
 import { humanPool } from './characters.js';
 import { CAR_COLORS, Customer, Vehicle } from './clients.js';
 import { $, at, box, cyl, floorTex, fmt, mat, mesh, PI, pick, PLANE, rand, rbox, RNG, scene, Sfx, signTex, sph, T, time, V } from './core.js';
-import { BAL, cashierCost, entIcon, entName, levelCost, LV, roleOf, staffCap, storeMult, STORES, STR } from './data.js';
+import { BAL, cashierCost, entIcon, entName, levelCost, LV, roleOf, staffCap, starOf, storeMult, STORES, STR } from './data.js';
 import { MoneyPile, ROLE_CLASS } from './entities.js';
 import { travel } from './game.js';
 import { Label } from './labels.js';
@@ -11,9 +11,10 @@ import { Nav } from './nav.js';
 import { P } from './player.js';
 import { incomePerMin, save, storeProgress, storeState, writeSave } from './save.js';
 import { confetti, flights, itemPool, parts, popIn, pulse, tween, tweens } from './stack.js';
-import { closeMsg, emit, showMsg, toast } from './systems.js';
+import { closeMsg, emit, removeBoost, showMsg, toast } from './systems.js';
+import { clearEvent } from './events.js';
 import { Collector, Staff } from './workers.js';
-import { UnlockZone } from './zones.js';
+import { FloorTile, UnlockZone } from './zones.js';
 import { buildAreaBlock } from './areas.js';
 /* =====================================================================
    STORE (world container)
@@ -23,7 +24,7 @@ export class Store {
     this.si = si; this.def = STORES[si]; this.st = storeState(si); this.mult = storeMult(si);
     this.group = new THREE.Group(); scene.add(this.group);
     this.ents = {}; this.entList = []; this.zones = []; this.obstacles = []; this.walls = []; this.clients = []; this.staff = []; this.workers = []; this.tables = [];
-    this.consumers = []; this.sinks = []; this.sources = []; this.piles = []; this.labels = []; this.uz = {}; this.trashCan = null; this.traffic = []; this.trafficT = 1;
+    this.consumers = []; this.sinks = []; this.sources = []; this.piles = []; this.labels = []; this.uz = {}; this.lockTiles = {}; this.spawnMul = 1; this.trashCan = null; this.traffic = []; this.trafficT = 1;
     this.nav = new Nav(-20, -11, 20, 15, .5);
     this.B = storeBounds(this.def);          // mặt bằng tối đa (gồm cả khu mở rộng)
     this.blocks = {};                        // khu mở rộng chưa mua: id -> { group, rect }
@@ -42,6 +43,13 @@ export class Store {
   isUnlocked(id) { return !!this.ents[id]; }
   hasSource(t) { return this.sources.some(s => s.type === t); }
   progress() { return storeProgress(this.si); }
+  star() { return starOf(this.st.rep); }
+  // ô "bị khóa" hiển thị trước trên sàn (cần đủ sao danh tiếng) – không trả tiền được
+  setLockTile(key, on, x, z, icon, title, text) {
+    const t = this.lockTiles[key];
+    if (!on) { if (t) { t.remove(); delete this.lockTiles[key]; } return; }
+    if (!t) { const n = new FloorTile(this.group, x, z, 2.1, { style: 'star', icon, title }); n.drawLock(text); this.lockTiles[key] = n; }
+  }
   spawnEntity(e, anim) {
     let ent;
     const Cls = ROLE_CLASS[roleOf(e)];   // hành vi do "role" của loại trạm quyết định
@@ -71,8 +79,13 @@ export class Store {
   }
   refreshZones() {
     // hiện 2 ô mua kế tiếp theo thứ tự trong ents (bỏ qua thứ nằm trong khu mở rộng chưa mua)
-    const locked = this.def.ents.filter(e => { if (this.ents[e.id]) return false; const a = this.areaOf(e); return !a || this.ents[a.id]; });
-    for (const e of locked.slice(0, 2)) if (!this.uz[e.id]) {
+    const star = this.star(), areaOpen = e => { const a = this.areaOf(e); return !a || this.ents[a.id]; };
+    const locked = this.def.ents.filter(e => !this.ents[e.id] && !e.star && areaOpen(e)).slice(0, 2);
+    // thứ cần sao danh tiếng (e.star): chưa đủ sao -> ô khóa "Cần ★N" làm mục tiêu; đủ sao -> mua được ngay (phần thưởng tức thì)
+    const starLocked = this.def.ents.filter(e => !this.ents[e.id] && e.star > star && areaOpen(e));
+    for (const e of this.def.ents) if (e.star) this.setLockTile('star:' + e.id, starLocked.includes(e) && !this.uz[e.id], e.x, e.z, entIcon(e), entName(e), `Cần ★${e.star}`);
+    locked.push(...this.def.ents.filter(e => !this.ents[e.id] && e.star && e.star <= star && areaOpen(e)));
+    for (const e of locked) if (!this.uz[e.id]) {
       const isArea = roleOf(e) === 'area';
       this.uz[e.id] = new UnlockZone(this, e.id, e.x, e.z, e.cost * BAL.costScale * this.mult, entIcon(e), isArea ? 'area' : 'n', () => this.unlockEnt(e), entName(e));
     }
@@ -89,8 +102,9 @@ export class Store {
       const key = 'lv:' + e.id;
       if (ent.level < LV[ent.lk].max && !this.uz[key]) this.uz[key] = new UnlockZone(this, key, e.up[0], e.up[1], levelCost(ent.lk, ent.level, this.si), '⬆️', 'lv', () => this.levelUp(ent), 'Lv' + (ent.level + 2));
     }
-    if (!this.uz.expand && !this.st.done && this.progress() >= 1) {
-      const last = this.si === STORES.length - 1;
+    const needStar = (this.def.starReq || 0) > star, last = this.si === STORES.length - 1;
+    this.setLockTile('expand', !this.st.done && this.progress() >= 1 && needStar && !this.uz.expand, this.def.expand[0], this.def.expand[1], last ? '🏆' : '🔑', last ? 'Hoàn thành' : 'Chi nhánh mới', `Cần ★${this.def.starReq}`);
+    if (!this.uz.expand && !this.st.done && this.progress() >= 1 && !needStar) {
       this.uz.expand = new UnlockZone(this, 'expand', this.def.expand[0], this.def.expand[1], this.def.expandCost * BAL.costScale * this.mult, last ? '🏆' : '🔑', 'gold', () => this.expand(), last ? 'Hoàn thành' : 'Chi nhánh mới');
       toast(last ? '🏆 Ô cuối cùng đã xuất hiện!' : '🔑 Ô mở chi nhánh mới đã xuất hiện!');
     }
@@ -109,9 +123,10 @@ export class Store {
   }
   expand() {
     this.st.done = true; const next = this.si + 1;
+    clearEvent(); removeBoost();   // chi nhánh về đích: dọn mọi thứ đang chờ người chơi
     if (next < STORES.length) {
       if (!save.unlockedStores.includes(next)) save.unlockedStores.push(next);
-      showMsg('🔑', 'Chìa khóa vàng!', `Bạn đã mở khóa chi nhánh <b>${STORES[next].name}</b>. Cửa hàng hiện tại vẫn tiếp tục kiếm tiền và gửi về cho bạn.`, [{ t: 'Đi tới chi nhánh mới', c: 'btn', f: () => { closeMsg(); travel(next); } }, { t: 'Ở lại đây', c: 'btn b', f: closeMsg }]);
+      showMsg('🏁', 'Chi nhánh về đích!', `<b>${this.def.name}</b> giờ <b>tự vận hành hoàn toàn</b> – thu ngân bán hàng, nhân viên tiếp hàng & dọn bàn, quản lý gom tiền. Tiền sẽ tự gửi về cho bạn (cả khi offline), không cần quay lại đây nữa.<br><br>🔑 Đã mở khóa chi nhánh mới: <b>${STORES[next].icon} ${STORES[next].name}</b>`, [{ t: 'Đi tới chi nhánh mới', c: 'btn', f: () => { closeMsg(); travel(next); } }, { t: 'Ở lại đây', c: 'btn b', f: closeMsg }]);
     } else {
       save.done = true;
       showMsg('🏆', STR('winTitle'), STR('winText'), [{ t: 'Tiếp tục kinh doanh', c: 'btn', f: closeMsg }]);

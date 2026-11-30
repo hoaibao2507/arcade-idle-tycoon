@@ -6,6 +6,8 @@ import { initPlayer, P, playerInteract, updatePlayer } from './player.js';
 import { incomePerMin, loadSave, save, SAVE_KEY, writeSave } from './save.js';
 import { initItems, updateFlights, updateParts, updateTweens } from './stack.js';
 import { Store } from './store.js';
+import { clearEvent, Ev, resetEvents, updateEvents } from './events.js';
+import { dailyBadge, ensureDaily } from './meta.js';
 import { Boost, bumpCash, closeMsg, closePanel, initGuide, keys, removeBoost, resetQuestUI, resetting, setResetting, setSound, showMsg, toast, updateBoosts, updateGuide, updateHUD, updateQuest } from './systems.js';
 
 /* =====================================================================
@@ -14,8 +16,8 @@ import { Boost, bumpCash, closeMsg, closePanel, initGuide, keys, removeBoost, re
 export let store = null;
 export const camT = V();
 export function loadStore(i) {
-  closePanel(); removeBoost(); if (store) store.dispose();
-  save.cur = i; store = new Store(i); Boost.t = BAL.boost.first;
+  closePanel(); removeBoost(); if (store) clearEvent(); if (store) store.dispose();
+  save.cur = i; store = new Store(i); Boost.t = BAL.boost.first; resetEvents();
   P.pos.set(store.def.door, 0, 4.5); P.vel.set(0, 0, 0); P.facing = PI; scene.add(P.h.root);
   camT.copy(P.pos); resetQuestUI(); updateQuest(); writeSave();
 }
@@ -38,7 +40,7 @@ export function frame(now) {
 }
 export function tick(dt) {
   advanceTime(dt);
-  updatePlayer(dt); store.update(dt); playerInteract(dt); updateBoosts(dt);
+  updatePlayer(dt); store.update(dt); playerInteract(dt); updateBoosts(dt); updateEvents(dt);
   updateFlights(dt); updateTweens(dt); updateParts(dt); updateQuest(dt); updateGuide(dt); updateCamera(dt); updateHUD(dt);
   saveT += dt; if (saveT > 5) { saveT = 0; writeSave(); }
 }
@@ -55,6 +57,7 @@ export function boot() {
   initPlayer(); initGuide(); setSound(save.sound !== false); applyThemeUI();
   const away = (Date.now() - (save.last || Date.now())) / 60000;
   loadStore(clamp(save.cur || 0, 0, STORES.length - 1));
+  ensureDaily(); dailyBadge();
   if (save.tut) $('tut').classList.add('off');
   if (matchMedia('(pointer: coarse)').matches) $('tut').innerHTML = '<div style="font-size:52px;animation:swipe 1.6s ease-in-out infinite">👆</div><div>Chạm và kéo để di chuyển</div>';
   if (away > 2) {
@@ -87,4 +90,4 @@ export async function startGame() {
   boot();
 }
 // debug hook for testing in console
-window.__game = { get store() { return store; }, get save() { return save; }, P, get STORES() { return STORES; }, keys, step(n, dt = 1 / 30) { for (let i = 0; i < n; i++) tick(dt); }, render() { renderer.render(scene, camera); updateLabels(); }, reset() { setResetting(true); localStorage.removeItem(SAVE_KEY); location.reload(); } };
+window.__game = { get store() { return store; }, get save() { return save; }, P, Ev, get STORES() { return STORES; }, keys, step(n, dt = 1 / 30) { for (let i = 0; i < n; i++) tick(dt); }, render() { renderer.render(scene, camera); updateLabels(); }, reset() { setResetting(true); localStorage.removeItem(SAVE_KEY); location.reload(); } };

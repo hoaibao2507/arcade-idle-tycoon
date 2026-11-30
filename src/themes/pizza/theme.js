@@ -39,6 +39,13 @@ defineTheme({
     player: { skin: '#f6c9a0', shirt: '#e8453c', pants: '#2c3e50', hat: 'chef', apron: '#ffffff', scale: 1.06 },
   },
   boosters: [{ k: 'turbo', name: 'Lò siêu tốc' }],
+  // tên riêng cho sự kiện ngẫu nhiên của engine (xem src/engine/events.js)
+  events: {
+    rush: { name: 'Giờ ăn trưa', icon: '⏰' },
+    party: { name: 'Tiệc sinh nhật', icon: '🎂' },
+    fix: { name: 'Lò quá nhiệt', icon: '🔥' },
+    critic: { name: 'Nhà phê bình ẩm thực', icon: '🧐' },
+  },
   // balance: { costScale: 1.5 },          // có thể ghi đè bất kỳ giá trị nào trong BAL của engine
 
   /* ---------- Texture & geometry (chạy 1 lần khi khởi động) ---------- */
@@ -59,6 +66,13 @@ defineTheme({
       for (let i = 0; i < 6; i++) { const a = r() * TAU, d = r() * 85; const x = 128 + Math.cos(a) * d, y = 128 + Math.sin(a) * d; circ(g, x, y, 6, '#2b2b2b'); circ(g, x, y, 2.5, '#f5e6bd'); }
       g.fillStyle = '#37b24d'; for (let i = 0; i < 10; i++) { const a = r() * TAU, d = r() * 86; g.fillRect(128 + Math.cos(a) * d, 128 + Math.sin(a) * d, 5, 5); }
     });
+    TX.pizza3 = ctex(256, 256, g => {   // pizza 4 loại phô mai: nền vàng, phô mai chảy, lá húng
+      circ(g, 128, 128, 128, '#e5a957'); circ(g, 128, 128, 114, '#cf8f42'); circ(g, 128, 128, 106, '#f7c948');
+      const r = RNG(23);
+      for (let i = 0; i < 34; i++) { const a = r() * TAU, d = r() * 90; circ(g, 128 + Math.cos(a) * d, 128 + Math.sin(a) * d, 7 + r() * 15, ['#ffe27a', '#fff3c4', '#f2b33d', '#ffd84d'][i % 4]); }
+      for (let i = 0; i < 14; i++) { const a = r() * TAU, d = r() * 84; circ(g, 128 + Math.cos(a) * d, 128 + Math.sin(a) * d, 3 + r() * 3, '#d9822b'); }
+      g.fillStyle = '#2b8a3e'; for (let i = 0; i < 5; i++) { const a = r() * TAU, d = 20 + r() * 60; g.beginPath(); g.ellipse(128 + Math.cos(a) * d, 128 + Math.sin(a) * d, 13, 7, r() * PI, 0, TAU); g.fill(); }
+    });
     TX.boxTop = ctex(256, 256, g => {
       g.fillStyle = '#d9a766'; g.fillRect(0, 0, 256, 256); g.strokeStyle = '#b98544'; g.lineWidth = 6; g.strokeRect(10, 10, 236, 236);
       circ(g, 128, 128, 74, '#e03131'); circ(g, 128, 128, 64, '#fff'); circ(g, 128, 128, 58, '#e03131');
@@ -73,6 +87,7 @@ defineTheme({
     GEO.pizza = new THREE.CylinderGeometry(.34, .34, .07, 22); GEO.pizza.translate(0, .035, 0);
     GEO.pizzaMat = [mat('#d99a47'), stdMat(TX.pizza), mat('#c98b3e')];
     GEO.pizza2Mat = [mat('#d99a47'), stdMat(TX.pizza2), mat('#c98b3e')];
+    GEO.pizza3Mat = [mat('#d99a47'), stdMat(TX.pizza3), mat('#c98b3e')];
     GEO.box = new THREE.BoxGeometry(.66, .13, .66); GEO.box.translate(0, .065, 0);
     const bs = stdMat(TX.boxSide), bt = stdMat(TX.boxTop); GEO.boxMat = [bs, bs, bt, bs, bs, bs];
     GEO.soda = new THREE.CylinderGeometry(.13, .1, .24, 16); GEO.soda.translate(0, .12, 0);
@@ -86,6 +101,7 @@ defineTheme({
   items: {
     pizza: { h: .072, price: 5, icon: '🍕', name: 'Pizza', build: () => new THREE.Mesh(GEO.pizza, GEO.pizzaMat) },
     pizza2: { h: .072, price: 9, icon: '🦐', name: 'Pizza hải sản', build: () => new THREE.Mesh(GEO.pizza, GEO.pizza2Mat) },
+    pizza3: { h: .072, price: 7, icon: '🧀', name: 'Pizza phô mai', build: () => new THREE.Mesh(GEO.pizza, GEO.pizza3Mat) },
     box: { h: .132, price: 7, icon: '📦', name: 'Hộp pizza', build: () => new THREE.Mesh(GEO.box, GEO.boxMat) },
     soda: {
       h: .245, price: 2, icon: '🥤', name: 'Nước ngọt', grid: { cols: 2, rows: 2 },
@@ -111,10 +127,10 @@ defineTheme({
   stores: [
     {
       name: 'Tiệm Nhỏ Ven Đường', icon: '🏠', sign: 'PIZZA VEN ĐƯỜNG', floor: ['#f4dcb4', '#ebcf9f'], wall: '#fbf3e4', trim: '#e0533d',
-      door: -4.4, sides: [-1, 1], rest: [-4.8, -1.4], expand: [-1.8, 5.4], van: [-7, 5.8], expandCost: 1000,
+      door: -4.4, sides: [-1, 1], rest: [-4.8, -1.4], expand: [-1.8, 5.4], van: [-7, 5.8], expandCost: 1000, starReq: 2,
       ents: [
         { id: 'oven1', k: 'oven', item: 'pizza', x: -6.5, z: -6.7, cost: 0, up: [-6.5, -3.75] },
-        { id: 'counter', k: 'counter', acc: ['pizza'], x: 1.5, z: -1.6, cost: 0, money: [4.5, -1.6], up: [-1.7, -2.9], hire: [-1.7, -1.1], hireCost: 150, tables: ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8'], dine: .5 },
+        { id: 'counter', k: 'counter', acc: ['pizza', 'soda', 'pizza3'], x: 1.5, z: -1.6, cost: 0, money: [4.5, -1.6], up: [-1.7, -2.9], hire: [-1.7, -1.1], hireCost: 150, tables: ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8'], dine: .5 },
         { id: 'trash', k: 'trash', x: 8.9, z: -4.6, cost: 0 },
         { id: 't1', k: 'table', x: 5.3, z: 1.5, cost: 30 },
         { id: 'padP', k: 'padP', x: -8.2, z: 1.3, cost: 60 },
@@ -129,6 +145,9 @@ defineTheme({
         { id: 't6', k: 'table', x: 15.2, z: 1.5, cost: 320 },
         { id: 't7', k: 'table', x: 12.2, z: 4.7, cost: 400 },
         { id: 't8', k: 'table', x: 15.2, z: 4.7, cost: 480 },
+        // mở bằng sao danh tiếng (star): hiện ô khóa "Cần ★N" cho tới khi đạt
+        { id: 'soda', k: 'soda', x: 12.2, z: -6.8, cost: 300, up: [12.2, -3.75], star: 1 },
+        { id: 'oven3', k: 'oven', item: 'pizza3', name: 'Lò Pizza phô mai', icon: '🧀', domeColor: '#e0a526', x: 15.2, z: -6.7, cost: 450, up: [15.2, -3.75], star: 2 },
       ],
       quests: [
         { type: 'deliver', item: 'pizza', n: 4, icon: '🍕', text: 'Lấy bánh ở lò, mang ra quầy', r: 6 },
@@ -143,24 +162,31 @@ defineTheme({
         { type: 'level', id: 'oven1', n: 1, icon: '🔥', text: 'Nâng cấp Lò nướng', r: 20 },
         { type: 'unlock', id: 'padHR', icon: '👥', text: 'Mở khóa Phòng Nhân sự', r: 20 },
         { type: 'upgrade', key: 'hire', n: 1, icon: '🧑‍🍳', text: 'Thuê nhân viên phục vụ đầu tiên', r: 25 },
+        { type: 'event', n: 1, icon: '🎉', text: 'Hoàn thành 1 sự kiện (khung cam ở giữa)', r: 25 },
         { type: 'unlock', id: 'oven2', icon: '🍕', text: 'Mở thêm Lò nướng thứ 2', r: 25 },
-        { type: 'sell', n: 80, icon: '🛒', text: 'Bán 80 món cho khách', r: 30 },
+        { type: 'happy', n: 15, icon: '😍', text: 'Phục vụ nhanh 15 khách hài lòng', r: 30 },
+        { type: 'star', n: 1, icon: '⭐', text: 'Đạt ★1 danh tiếng (bấm thanh sao để xem)', r: 30 },
         { type: 'unlock', id: 't3', icon: '🍽️', text: 'Mở khóa Bàn ăn số 3', r: 30 },
         { type: 'level', id: 'counter', n: 1, icon: '🧾', text: 'Nâng cấp Quầy bán', r: 35 },
         { type: 'upgrade', key: 'mgr', n: 1, icon: '🕴️', text: 'Thuê Quản lý tự gom tiền', r: 40 },
         { type: 'unlock', id: 't4', icon: '🍽️', text: 'Mở khóa Bàn ăn số 4', r: 40 },
         { type: 'unlock', id: 'room2', icon: '🧱', text: 'Mở rộng thêm Phòng ăn', r: 50 },
+        { type: 'unlock', id: 'soda', icon: '🥤', text: 'Mở Máy nước ngọt – món mới!', r: 50 },
+        { type: 'event', n: 2, icon: '🎂', text: 'Hoàn thành 2 sự kiện nữa', r: 50 },
         { type: 'unlock', id: 't8', icon: '🍽️', text: 'Lấp đầy phòng ăn mới (4 bàn)', r: 50 },
-        { type: 'complete', icon: '⭐', text: 'Hoàn thiện 100% cửa hàng', r: 60 },
-        { type: 'expand', icon: '🔑', text: 'Mở chi nhánh mới', r: 0 },
+        { type: 'upgrade', key: 'hire', n: 2, icon: '🧑‍🍳', text: 'Thuê nhân viên phục vụ thứ 2', r: 50 },
+        { type: 'star', n: 2, icon: '⭐', text: 'Đạt ★2 để mở Pizza phô mai', r: 60 },
+        { type: 'unlock', id: 'oven3', icon: '🧀', text: 'Mở Lò Pizza phô mai', r: 60 },
+        { type: 'complete', icon: '🏁', text: 'Tự động hóa 100% (bấm thanh % xem còn thiếu gì)', r: 60 },
+        { type: 'expand', icon: '🔑', text: 'Về đích: mở chi nhánh mới', r: 0 },
       ],
     },
     {
       name: 'Cửa Hàng Drive-Thru', icon: '🚗', sign: 'HIGHWAY PIZZA', floor: ['#dcebf2', '#c8dde8'], wall: '#fff8ea', trim: '#2f80ed',
-      door: -4.4, sides: [-1], rest: [-4.5, -1.6], expand: [1.2, 6], van: [-7, 5.8], expandCost: 1300, laneR: true,
+      door: -4.4, sides: [-1], rest: [-4.5, -1.6], expand: [1.2, 6], van: [-7, 5.8], expandCost: 1300, laneR: true, starReq: 3,
       ents: [
         { id: 'oven1', k: 'oven', item: 'pizza', x: -6.5, z: -6.7, cost: 0, up: [-6.5, -3.75] },
-        { id: 'counter', k: 'counter', acc: ['pizza'], x: -1, z: -1.6, cost: 0, money: [2, -1.6], up: [-4.6, -1.6], hire: [-4.6, .1], hireCost: 140, tables: ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8'], dine: .45 },
+        { id: 'counter', k: 'counter', acc: ['pizza', 'dessert', 'pizza3'], x: -1, z: -1.6, cost: 0, money: [2, -1.6], up: [-4.6, -1.6], hire: [-4.6, .1], hireCost: 140, tables: ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8'], dine: .45 },
         { id: 'trash', k: 'trash', x: 9.1, z: .9, cost: 0 },
         { id: 't1', k: 'table', x: 3.9, z: 2.3, cost: 40 },
         { id: 'padP', k: 'padP', x: -8.2, z: 1.3, cost: 70 },
@@ -177,15 +203,17 @@ defineTheme({
         { id: 't6', k: 'table', x: -15.2, z: 1.5, cost: 380 },
         { id: 't7', k: 'table', x: -12.2, z: 4.7, cost: 460 },
         { id: 't8', k: 'table', x: -15.2, z: 4.7, cost: 540 },
+        { id: 'dessert', k: 'dessert', x: -13.7, z: -6.8, cost: 400, up: [-13.7, -3.75], star: 2 },
+        { id: 'oven3', k: 'oven', item: 'pizza3', name: 'Lò Pizza phô mai', icon: '🧀', domeColor: '#e0a526', x: 4.2, z: -6.7, cost: 500, up: [4.4, -3.75], star: 3 },
       ]
     },
     {
       name: 'Trung Tâm Giao Hàng', icon: '🛵', sign: 'PIZZA DELIVERY HUB', floor: ['#ebe6f5', '#dad2ec'], wall: '#f6f3ec', trim: '#27ae60',
-      door: 3.2, sides: [1], rest: [1.8, -3.2], expand: [6.8, 5.0], van: [.8, 6.0], expandCost: 1400, laneL: true,
+      door: 3.2, sides: [1], rest: [1.8, -3.2], expand: [6.8, 5.0], van: [.8, 6.0], expandCost: 1400, laneL: true, starReq: 3,
       ents: [
         { id: 'oven1', k: 'oven', item: 'pizza', x: -7, z: -6.7, cost: 0, up: [-7, -3.75] },
         { id: 'pack1', k: 'pack', x: 5.5, z: -6.3, cost: 0, up: [8.9, -6.3] },
-        { id: 'counter', k: 'counter', acc: ['box'], x: -1.5, z: .6, cost: 0, money: [1.4, .6], up: [-4.6, .6], hire: [-4.6, 2.3], hireCost: 140, dine: 0 },
+        { id: 'counter', k: 'counter', acc: ['box', 'soda', 'dessert'], x: -1.5, z: .6, cost: 0, money: [1.4, .6], up: [-4.6, .6], hire: [-4.6, 2.3], hireCost: 140, dine: 0 },
         { id: 'trash', k: 'trash', x: 8.9, z: 1.8, cost: 0 },
         { id: 'padP', k: 'padP', x: -7.6, z: -1.6, cost: 70 },
         { id: 'dock', k: 'dock', acc: ['box'], x: -9.3, z: 3, rot: -PI / 2, cost: 130, money: [-8.2, 5.4], up: [-6.2, 3], hire: [-6.2, 5.0], hireCost: 200, cashX: -1.3, lane: { x: -12.4, stop: 3 } },
@@ -198,14 +226,16 @@ defineTheme({
         { id: 'room2', k: 'area', name: 'Xưởng mở rộng', rect: [10, -8, 16.5, 7], x: 9.0, z: 4.6, cost: 700 },
         { id: 'oven4', k: 'oven', item: 'pizza', x: 13.2, z: -6.7, cost: 500, up: [15.4, -4.2] },
         { id: 'pack4', k: 'pack', x: 13.2, z: -1.5, cost: 650, up: [13.2, 1.0] },
+        { id: 'soda', k: 'soda', x: 2, z: -6.8, cost: 350, up: [2, -3.75], star: 2 },
+        { id: 'dessert', k: 'dessert', x: 13.2, z: 4.5, rot: PI, cost: 500, up: [15.4, 4.5], star: 3 },
       ]
     },
     {
       name: 'Nhà Hàng Cao Cấp VIP', icon: '👑', sign: 'LA PIZZA VIP', floor: ['#f3efe8', '#e2dbcf'], wall: '#43345a', trim: '#d4af37',
-      door: -.6, sides: [-1, 1], rest: [.3, -2.4], expand: [-2.6, 5.4], van: [2.2, 5.8], expandCost: 1600,
+      door: -.6, sides: [-1, 1], rest: [.3, -2.4], expand: [-2.6, 5.4], van: [2.2, 5.8], expandCost: 1600, starReq: 4,
       ents: [
         { id: 'oven1', k: 'oven', item: 'pizza', x: -7, z: -6.7, cost: 0, up: [-7, -3.75] },
-        { id: 'counter', k: 'counter', acc: ['pizza'], x: -5, z: -1.2, cost: 0, money: [-8.3, -1.2], up: [-2.3, -1.0], hire: [-2.3, .6], hireCost: 140, tables: ['t1', 't2'], dine: .5 },
+        { id: 'counter', k: 'counter', acc: ['pizza', 'pizza3'], x: -5, z: -1.2, cost: 0, money: [-8.3, -1.2], up: [-2.3, -1.0], hire: [-2.3, .6], hireCost: 140, tables: ['t1', 't2'], dine: .5 },
         { id: 'trash', k: 'trash', x: 8.9, z: -6.6, cost: 0 },
         { id: 't1', k: 'table', x: -8.3, z: 2.0, cost: 40 },
         { id: 'padP', k: 'padP', x: -2.4, z: 2.4, cost: 70 },
@@ -223,6 +253,7 @@ defineTheme({
         { id: 'v4', k: 'table', vip: true, x: 15.2, z: 2, cost: 500 },
         { id: 'v5', k: 'table', vip: true, x: 12.2, z: 5, cost: 580 },
         { id: 'v6', k: 'table', vip: true, x: 15.2, z: 5, cost: 660 },
+        { id: 'oven4', k: 'oven', item: 'pizza3', name: 'Lò Pizza phô mai', icon: '🧀', domeColor: '#e0a526', x: 13.2, z: -6.7, cost: 700, up: [13.2, -3.75], star: 3 },
       ]
     },
   ],

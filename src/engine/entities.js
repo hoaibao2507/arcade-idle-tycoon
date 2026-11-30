@@ -1,12 +1,14 @@
 import { THREE } from './three.js';
 import { animHuman, buildHuman, dress } from './characters.js';
 import { $, at, clamp, cyl, easeOutBack, fmt, mat, mesh, PI, pick, PLANE, rand, randi, scene, Sfx, T, textTex, time, V } from './core.js';
-import { BAL, ITEM, LV, lvKind, profitMul, stationOf, STATIONS } from './data.js';
+import { BAL, ITEM, LV, lvKind, profitMul, repMul, stationOf, STATIONS } from './data.js';
 import { floatText, Label } from './labels.js';
 import { buildBooth, buildCounter, buildTable, buildTrashCan, makeStationModel } from './models.js';
 import { P } from './player.js';
 import { getItem, launch, releaseItem, Stack, tween } from './stack.js';
 import { emit } from './systems.js';
+import { addRep } from './meta.js';
+import { onClientPaid } from './events.js';
 import { Cashier } from './workers.js';
 import { Zone } from './zones.js';
 /* =====================================================================
@@ -41,6 +43,10 @@ export class Producer extends Ent {
   }
   applyLevel() { this.m.setLevel(this.level); }
   update(dt) {
+    if (this.broken) {   // sự kiện "máy hỏng": ngừng sản xuất tới khi người chơi sửa
+      this.m.bar.set(1); this.m.bar.fill.material.color.set('#ff3b30'); this.fullTag.show(false);
+      this.group.rotation.z = Math.sin(time * 38) * .012; if (this.m.tick) this.m.tick(time + this.def.x, true); return;
+    }
     const cap = this.out.cap, full = this.out.n + this.out.incoming >= cap;
     if (!full) {
       this.p += dt / LV[this.lk].iv[this.level] * (P.boost.turbo > 0 ? 2 : 1);
@@ -147,7 +153,7 @@ export class Consumer extends Ent {
     this.spawnT -= dt;
     if (this.spawnT <= 0) {
       const base = BAL.spawn[this.kind] || 5;
-      this.spawnT = base * LV[this.lk].spawn[this.level] * rand(.8, 1.25);
+      this.spawnT = base * LV[this.lk].spawn[this.level] * rand(.8, 1.25) * this.S.spawnMul * (1 - BAL.rep.spawnStep * this.S.star());
       const types = this.availTypes();
       if (types.length && this.queue.length < this.maxQ() && this.canSpawn()) this.S.spawnClient(this, types);
     }
@@ -168,14 +174,19 @@ export class Consumer extends Ent {
   pay(c) {
     let items = 0, value = 0;
     for (const t in c.order) { items += c.order[t]; value += c.order[t] * ITEM[t].price; }
-    value = Math.max(1, Math.round(value * this.S.mult * profitMul(this.S.st.upg.profit) * (this.def.mult || 1) * (c.dine && c.seat ? 1.5 : 1) * (P.boost.profit > 0 ? 2 : 1)));
+    value = Math.max(1, Math.round(value * this.S.mult * profitMul(this.S.st.upg.profit) * (this.def.mult || 1) * (c.dine && c.seat ? 1.5 : 1) * (P.boost.profit > 0 ? 2 : 1) * repMul(this.S.star()) * (c.critic ? 3 : 1)));
     const n = clamp(Math.ceil(value / (6 * this.S.mult)), 1, 6), each = Math.floor(value / n);
     const from = c.payPos(V());
     for (let i = 0; i < n; i++) this.money.add(i === n - 1 ? value - each * (n - 1) : each, from, i * .06);
-    this.S.st.sold += items; emit('sell', { n: items });
+    this.S.st.sold += items; emit('sell', { n: items }); emit('earn', { n: value });
     if (P.pos.distanceToSquared(this.group.position) < 80) Sfx.play('pay');
-    const e = c.wait < 9 ? '😍' : c.wait < 18 ? '🙂' : '😤';
+    // khách hài lòng (phục vụ nhanh) -> tăng danh tiếng cửa hàng
+    const happy = c.wait < 9, ok = c.wait < 18, e = happy ? '😍' : ok ? '🙂' : '😤';
     floatText(e, from.clone().setY(2.3), 'e');
+    const xp = (happy ? BAL.rep.happy : ok ? BAL.rep.ok : 0) * (this.def.vip ? 2 : 1);
+    if (xp && addRep(xp)) floatText(`+${xp}⭐`, from.clone().setY(1.7), 'y');
+    if (happy) emit('happy', { n: 1 });
+    if (c.critic) onClientPaid(c);
   }
 }
 export class MoneyPile {

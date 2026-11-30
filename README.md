@@ -67,6 +67,8 @@ src/
     player.js            người chơi + tương tác
     store.js             dựng cửa hàng từ dữ liệu + môi trường xung quanh
     systems.js           input, nhiệm vụ, vật phẩm bổ trợ, HUD / bảng nâng cấp
+    meta.js              danh tiếng ⭐, mục tiêu chi nhánh, thử thách hằng ngày
+    events.js            sự kiện ngẫu nhiên (giờ cao điểm, mưa xu, đặt tiệc, máy hỏng, nhà phê bình)
     game.js              vòng lặp, chuyển cửa hàng, khởi động
   themes/
     pizza/theme.js       theme Pizza (có model lò nướng tự viết)
@@ -93,8 +95,33 @@ Quy ước code: mỗi file là một ES module, `import` rõ ràng những gì 
   2. Thuê **thu ngân** cho từng quầy.
   3. Thuê **nhân viên** để tự tiếp hàng và dọn bàn.
   4. Thuê **quản lý** để tự gom tiền.
-- **Chuỗi chi nhánh.** Xong 100% thì trả tiền mở chi nhánh mới. Chi nhánh cũ định kỳ gửi xe chở tiền về,
-  và vẫn tính tiền khi người chơi offline.
+- **Mỗi chi nhánh có vạch đích.** Bấm thanh % trên HUD để xem danh sách mục tiêu: xây đủ mọi thứ · nâng cấp tối đa
+  máy & quầy · thu ngân mọi quầy · đủ nhân viên (`staffReq` của store, mặc định `BAL.staffReq` = 2) · có quản lý gom tiền
+  · đủ sao `starReq`. Đạt hết thì ô 🔑 hiện ra, trả tiền là **về đích** và mở chi nhánh tiếp theo.
+- **Chi nhánh đã về đích tự vận hành hoàn toàn.** Không còn nhiệm vụ, sự kiện, vật phẩm bổ trợ hay popup danh tiếng;
+  thẻ nhiệm vụ chuyển thành "Chi nhánh đã tự vận hành 100%" (bấm để mở bản đồ). Chi nhánh cũ định kỳ gửi xe chở tiền về
+  và vẫn tính tiền khi offline – người chơi không cần quay lại.
+
+### Trên đường tới vạch đích (chơi lâu không nhàm)
+
+- **Danh tiếng ⭐ (★1..★5, mỗi cửa hàng riêng)** – `meta.js`. Tăng khi phục vụ nhanh (😍 +2, 🙂 +1), xong nhiệm vụ,
+  xong sự kiện, nhận thử thách ngày. Mỗi sao: thưởng tiền, +6% giá bán, khách đến nhanh hơn, **mở máy/món mới**
+  (entity có `star: N` – trước đó hiện ô khóa "Cần ★N" trên sàn) và **mở sự kiện mới**. Bấm thanh sao trên HUD để xem
+  lộ trình phần thưởng. Ngưỡng XP chỉnh ở `BAL.rep.stars`.
+- **Sự kiện ngẫu nhiên** – `events.js`. Mỗi ~70–110 giây một sự kiện có giờ hạn hiện ở khung cam giữa màn hình;
+  mũi tên chỉ đường ưu tiên mục tiêu sự kiện:
+
+  | k | Mở ở | Người chơi làm gì |
+  |---|---|---|
+  | `rush` | ★0 | Khách đổ về gấp ~2,5 lần, bán đủ số món trước khi hết giờ |
+  | `coins` | ★0 | Chạy nhặt xu vàng rơi khắp tiệm |
+  | `party` | ★1 | Bàn tiệc tạm xuất hiện, **tự tay** mang đủ món tới (nhân viên không giúp) – thưởng lớn |
+  | `fix` | ★1 | Một máy bị hỏng (ngừng chạy, bốc khói), đứng cạnh 2 giây để sửa |
+  | `critic` | ★2 | Nhà phê bình chen hàng, phục vụ kịp → trả x3 và +40⭐ |
+
+  Theme đổi tên/biểu tượng: `events: { party: { name: 'Tiệc sinh nhật', icon: '🎂' } }`.
+- **Thử thách hằng ngày** (nút 📅) – 3 mục tiêu đổi theo ngày + rương thưởng khi nhận đủ cả 3.
+  Sự kiện và danh tiếng chỉ chạy ở chi nhánh **chưa** về đích.
 
 ---
 
@@ -149,6 +176,8 @@ Bản đồ: `x` từ trái sang phải (mặt bằng gốc -10..10), `z` từ t
 {
   name, icon, sign, floor: [c1, c2], wall, trim, door, sides: [-1, 1],
   rest: [x, z], expand: [x, z], van: [x, z], expandCost,
+  starReq,                // tuỳ chọn – số sao cần để về đích / mở chi nhánh tiếp theo
+  staffReq,               // tuỳ chọn – số nhân viên phục vụ cần có (mặc định BAL.staffReq = 2)
   laneR / laneL,
   ents: [ ... ],          // THỨ TỰ = thứ tự mở khóa (mỗi lúc hiện 2 ô kế tiếp)
   quests: [ ... ],        // tuỳ chọn – bỏ trống thì engine tự sinh
@@ -165,6 +194,7 @@ Bản đồ: `x` từ trái sang phải (mặt bằng gốc -10..10), `z` từ t
 | `tables`, `dine`, `vip`, `mult` | bàn của quầy, tỉ lệ ngồi ăn, VIP |
 | `lane: { x, stop }` | làn xe (drive / dock) |
 | `rect: [x0,z0,x1,z1]` | (chỉ `k: 'area'`) vùng được mở rộng |
+| `star` | cần đạt ★N danh tiếng mới mua được (không chen vào thứ tự mở khóa thường; đủ sao là mua được ngay) |
 | `name`, `icon` | tên / biểu tượng riêng |
 
 **Khu mở rộng**, ví dụ thêm phòng ăn bên phải:
@@ -189,6 +219,9 @@ Bản đồ: `x` từ trái sang phải (mặt bằng gốc -10..10), `z` từ t
 - `level` (id, n)
 - `complete`
 - `expand`
+- `star` (n) – đạt ★n danh tiếng
+- `event` (n) – hoàn thành n sự kiện ngẫu nhiên
+- `happy` (n) – phục vụ n khách hài lòng 😍
 
 Thêm `icon`, `text` và `r` (thưởng).
 

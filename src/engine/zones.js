@@ -28,6 +28,7 @@ const TILE_STYLE = {
   area: { bg: 'rgba(70,45,20,.7)', border: '#ffb84d', fill: 'rgba(255,184,77,.85)' },
   gold: { bg: 'rgba(200,140,0,.72)', border: '#fff3b0', fill: 'rgba(255,240,150,.9)' },
   boost: { bg: 'rgba(60,24,90,.68)', border: '#d0a2ff', fill: 'rgba(208,162,255,.85)' },
+  star: { bg: 'rgba(40,40,52,.55)', border: '#ffd23f', fill: 'rgba(255,210,63,.6)' },
 };
 const EMOJI_FONT = '"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif';
 export class FloorTile {
@@ -59,6 +60,20 @@ export class FloorTile {
     g.fillStyle = '#9a6200'; g.font = `800 26px "Baloo 2",sans-serif`; g.fillText('$', cx - 26, cy + 2);
     g.font = `800 ${fs}px "Baloo 2",sans-serif`; g.textAlign = 'left'; g.lineWidth = 7; g.strokeStyle = 'rgba(0,0,0,.55)'; g.strokeText(txt, cx, cy + 3);
     g.fillStyle = afford ? '#ffffff' : '#ffb3b3'; g.fillText(txt, cx, cy + 3);
+    this.tex.needsUpdate = true;
+  }
+  // ô bị khóa theo điều kiện (vd: cần ★3 danh tiếng): mờ hơn, có ổ khóa, không có giá
+  drawLock(text, title = this.title) {
+    const key = 'L|' + text + '|' + title; if (key === this._key) return; this._key = key;
+    const g = this.g, S = 256, st = this.style; g.clearRect(0, 0, S, S);
+    rr(g, 8, 8, S - 16, S - 16, 34); g.fillStyle = st.bg; g.fill();
+    g.lineWidth = 8; g.strokeStyle = st.border; g.setLineDash([14, 14]); rr(g, 12, 12, S - 24, S - 24, 30); g.stroke(); g.setLineDash([]);
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.globalAlpha = .55; g.font = `58px ${EMOJI_FONT}`; g.fillText(this.icon, S / 2, 72); g.globalAlpha = 1;
+    g.font = `40px ${EMOJI_FONT}`; g.fillText('🔒', S / 2 + 46, 96);
+    if (title) { let fs = 30; g.font = `800 ${fs}px "Baloo 2",sans-serif`; while (g.measureText(title).width > S - 36 && fs > 16) { fs -= 2; g.font = `800 ${fs}px "Baloo 2",sans-serif`; }
+      g.lineWidth = 6; g.strokeStyle = 'rgba(0,0,0,.55)'; g.strokeText(title, S / 2, 140); g.fillStyle = '#ffffff'; g.fillText(title, S / 2, 140); }
+    g.font = `800 44px "Baloo 2",sans-serif`; g.lineWidth = 7; g.strokeStyle = 'rgba(0,0,0,.6)'; g.strokeText(text, S / 2, 198); g.fillStyle = '#ffd23f'; g.fillText(text, S / 2, 198);
     this.tex.needsUpdate = true;
   }
   remove() { if (this.mesh.parent) this.mesh.parent.remove(this.mesh); this.tex.dispose(); this.mesh.material.dispose(); }
