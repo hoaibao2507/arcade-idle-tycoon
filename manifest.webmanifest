@@ -1,0 +1,18 @@
+{
+  "name": "Arcade Idle Tycoon",
+  "short_name": "Idle Tycoon",
+  "description": "Game tycoon 3D: mở tiệm, tuyển nhân viên, tự động hoá từng chi nhánh.",
+  "lang": "vi",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#9fd8ef",
+  "theme_color": "#9fd8ef",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

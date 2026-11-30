@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
 <title>Arcade Idle Tycoon</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8F%AA%3C/text%3E%3C/svg%3E">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="theme-color" content="#9fd8ef">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Idle Tycoon">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="src/styles/main.css">
@@ -45,6 +51,9 @@
   function __fail(msg) { var l = document.getElementById('loadmsg'); if (l && !window.__ok) l.innerHTML = msg; }
   setTimeout(function () { __fail('Không tải được game.<br>Hãy kiểm tra kết nối Internet rồi tải lại trang.'); }, 15000);
   window.addEventListener('error', function (e) { __fail('Lỗi khi khởi động game:<br><small>' + (e.message || e) + '</small>'); });
+  // service worker: lưu game lại để lần sau chơi được khi không có mạng (xem sw.js)
+  if ('serviceWorker' in navigator && location.protocol !== 'file:')
+    window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
 </script>
 <script type="module" src="src/main.js"></script>
 </body>

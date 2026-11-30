@@ -37,6 +37,13 @@ Sau đó mở http://localhost:8765
 
 Mọi đường dẫn trong code đều là đường dẫn tương đối, nên chạy được cả ở `user.github.io/ten-repo/`.
 
+**Chơi offline / cài như app (PWA)**
+- `sw.js` (service worker) lưu game vào Cache Storage ngay lần đầu mở có mạng, kể cả Three.js trên CDN và font. Từ lần sau mở được khi không có mạng.
+- File của game: ưu tiên tải từ mạng nên deploy bản mới là người chơi nhận ngay, không cần đổi số phiên bản cache. Three.js và font: lấy từ cache trước.
+- Thêm file mới vào `src/` thì nên thêm vào danh sách `PRECACHE` trong `sw.js`. Nếu quên cũng không hỏng gì, chỉ là file đó phải được mở một lần khi có mạng thì mới chơi offline được.
+- Nâng phiên bản Three.js trong `index.html` thì sửa cả hằng `THREE` trong `sw.js`.
+- `manifest.webmanifest` và thư mục `icons/` cho phép cài game ra màn hình chính (Chrome: biểu tượng cài trên thanh địa chỉ; iPhone: Chia sẻ → Thêm vào MH chính).
+
 ---
 
 ## Cấu trúc thư mục
@@ -44,6 +51,8 @@ Mọi đường dẫn trong code đều là đường dẫn tương đối, nên
 ```
 arcade-idle-tycoon/
 index.html               khung HTML (HUD, bảng, modal) + importmap Three.js
+sw.js                    service worker: lưu cache để chơi offline
+manifest.webmanifest     thông tin cài game như app (PWA) – icon ở icons/
 src/
   main.js                điểm vào: chọn theme → import theme → startGame()
   config.js              theme mặc định + danh sách theme trong Cài đặt
