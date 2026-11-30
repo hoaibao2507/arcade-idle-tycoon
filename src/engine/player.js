@@ -28,7 +28,7 @@ export function collide(p, r) {
       else { const l = p.x - o.x0, rr = o.x1 - p.x, t = p.z - o.z0, b = o.z1 - p.z, m = Math.min(l, rr, t, b); if (m === l) p.x = o.x0 - r; else if (m === rr) p.x = o.x1 + r; else if (m === t) p.z = o.z0 - r; else p.z = o.z1 + r; }
     }
   }
-  p.x = clamp(p.x, store.B.x0 + .25 + r, store.B.x1 - .25 - r); p.z = clamp(p.z, -7.95 + r, 6.95 - r);
+  p.x = clamp(p.x, store.B.x0 + .25 + r, store.B.x1 - .25 - r); p.z = clamp(p.z, store.zMinAt(p.x) + r, 6.95 - r);
 }
 export function updatePlayer(dt) {
   const v = inputVec();

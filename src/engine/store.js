@@ -53,6 +53,10 @@ export class Store {
     return B;
   }
   stage() { return this.st.stage || 0; }
+  // phòng ban gắn sau tường sau (đã mua): [x0, x1, zBack]
+  backRooms() { return this.def.ents.filter(e => isBackRoom(e) && (this.st.unlocked[e.id] || e.cost === 0)).map(e => [e.x - e.room.w / 2, e.x + e.room.w / 2, e.z - e.room.d / 2]); }
+  // giới hạn z phía sau của người chơi tại x (vào được trong phòng ban sau tường)
+  zMinAt(x) { if (!this._br) this._br = this.backRooms(); for (const [a, b, z] of this._br) if (x > a && x < b) return z + .12; return -7.95; }
   // chi nhánh cũ đã "về đích" (theme nhiều chi nhánh): tự chạy, không còn nhiệm vụ/sự kiện. Cửa hàng theo giai đoạn thì chơi tiếp mãi.
   retired() { return !!this.st.done && !isStaged(this.def); }
   // hệ số thu nhập vĩnh viễn từ danh hiệu
@@ -143,7 +147,7 @@ export class Store {
     locked.push(...this.def.ents.filter(e => !this.ents[e.id] && e.star && e.star <= star && areaOpen(e)));
     for (const e of locked) if (!this.uz[e.id]) {
       const isArea = roleOf(e) === 'area';
-      this.uz[e.id] = new UnlockZone(this, e.id, e.x, e.z, e.cost * BAL.costScale * this.mult, entIcon(e), isArea ? 'area' : 'n', () => this.unlockEnt(e), entName(e));
+      this.uz[e.id] = new UnlockZone(this, e.id, ...tileXZ(e), e.cost * BAL.costScale * this.mult, entIcon(e), isArea ? 'area' : 'n', () => this.unlockEnt(e), entName(e));
     }
     const lvOpen = Object.keys(this.st.unlocked).length >= 1;
     // cashier hire zones (automation step): appear once the shop has grown a bit
@@ -186,7 +190,7 @@ export class Store {
       if (shown >= 2 || want.has(x.key)) break;
       const e = E(x.id);
       if (x.kind !== 'ent' && !this.ents[x.id]) break;
-      if (x.kind === 'ent' && e.star > star) locks.set('star:' + e.id, [[e.x, e.z], entIcon(e), entName(e), `Cần ★${e.star}`]);
+      if (x.kind === 'ent' && e.star > star) locks.set('star:' + e.id, [tileXZ(e), entIcon(e), entName(e), `Cần ★${e.star}`]);
       else want.set(x.key, x);
       shown++;
     }
@@ -197,7 +201,7 @@ export class Store {
       if (this.uz[k]) continue;
       // stageCost[seg]: hệ số giá theo giai đoạn – giai đoạn sau thu nhập cao hơn nên mọi thứ mua ở đó đắt hơn tương ứng
       const e = E(x.id), ent = this.ents[x.id], sm = (d.stageCost && d.stageCost[x.seg]) || 1, m = this.mult * sm;
-      if (x.kind === 'ent') this.uz[k] = new UnlockZone(this, k, e.x, e.z, e.cost * BAL.costScale * m, entIcon(e), roleOf(e) === 'area' ? 'area' : 'n', () => this.unlockEnt(e), entName(e));
+      if (x.kind === 'ent') this.uz[k] = new UnlockZone(this, k, ...tileXZ(e), e.cost * BAL.costScale * m, entIcon(e), roleOf(e) === 'area' ? 'area' : 'n', () => this.unlockEnt(e), entName(e));
       else if (x.kind === 'lv') this.uz[k] = new UnlockZone(this, k, e.up[0], e.up[1], levelCost(ent.lk, ent.level, this.si) * sm, '⬆️', 'lv', () => this.levelUp(ent), 'Lv' + (ent.level + 2));
       else if (x.kind === 'cash') this.uz[k] = new UnlockZone(this, k, e.hire[0], e.hire[1], cashierCost(e, this.si) * sm, '💁', 'lv', () => this.hireCashier(ent), 'Thu ngân');
       else if (x.kind === 'stage') { const sg = d.stages[x.n], p = sg.at || d.expand; this.uz[k] = new UnlockZone(this, k, p[0], p[1], sg.cost * BAL.costScale * this.mult, sg.icon || '🏗️', 'gold', () => this.stageUp(), 'Nâng cấp: ' + sg.name); toast(`${sg.icon || '🏗️'} Có thể nâng cấp cửa hàng thành <b>${sg.name}</b>!`); }
@@ -224,7 +228,9 @@ export class Store {
     emit('expand', {}); writeSave();
   }
   unlockEnt(e) {
-    this.st.unlocked[e.id] = true; this.spawnEntity(e, true); this.rebuildNav();
+    this.st.unlocked[e.id] = true; this.spawnEntity(e, true);
+    if (isBackRoom(e)) buildShell(this);   // phòng ban sau tường: mở lối vào trên tường sau
+    this.rebuildNav();
     emit('unlock', { id: e.id }); toast(entIcon(e) + ' Đã mở khóa ' + entName(e) + '!');
   }
   levelUp(ent) {
@@ -371,6 +377,10 @@ export function conquer(S) {
   showMsg('🏆', STR('winTitle'), `${STR('winText')}${stats}${nx ? `🔓 Đã mở khóa chủ đề mới: <b>${nx.icon} ${nx.name}</b>!<br><br>` : '🌟 Bạn đã chinh phục <b>mọi chủ đề</b> của trò chơi!<br><br>'}<small>${stay}</small>`, btns);
   confetti(P.pos.x, 3, P.pos.z, 150); Sfx.play('quest');
 }
+// phòng ban gắn phía sau tường sau (z lùi ra sau -8): người chơi đi qua lối mở trên tường để vào
+export const isBackRoom = e => !!(e.room && e.z + e.room.d / 2 <= -7.9);
+// vị trí ô mua của entity: e.tile nếu có (vd phòng sau tường -> ô ở lối đi trước cửa)
+export const tileXZ = e => e.tile || [e.x, e.z];
 export function storeBounds(def) {
   const [bx0, bx1] = def.base || [-10, 10], B = { x0: bx0, z0: -8, x1: bx1, z1: 7 };
   for (const e of def.ents) if (e.rect) { B.x0 = Math.min(B.x0, e.rect[0]); B.x1 = Math.max(B.x1, e.rect[2]); }
@@ -397,7 +407,7 @@ export function buildOutside(S) {
     if (L) g.add(at(box(2.6, .02, .25, '#ffffff'), lx, .025, L.stop - .5));
   }
   const nearLane = (x, m) => lanes.some(lx => Math.abs(x - lx) < m);
-  const avoid = (x, z) => (Math.abs(z - 11.6) < 3.4 && Math.abs(x) < 40) || (x > M.x0 - 1.2 && x < M.x1 + 1.2 && z < 9.8 && z > -9.2) || nearLane(x, 2.4);
+  const avoid = (x, z) => (Math.abs(z - 11.6) < 3.4 && Math.abs(x) < 40) || (x > M.x0 - 1.2 && x < M.x1 + 1.2 && z < 9.8 && z > -11.8) || nearLane(x, 2.4);
   for (let i = 0; i < 70; i++) { const x = (r() - .5) * 60, z = (r() - .5) * 50 - 2; if (avoid(x, z) || (Math.abs(z - 8.4) < 1.6)) continue; const t = buildTree(r, .8 + r() * .6); at(t, x, 0, z); t.rotation.y = r() * 6; g.add(t); }
   for (const x of [-16, -7.5, 7.5, 16]) { if (nearLane(x, 4)) continue; const l = buildLamp(); at(l, x, 0, 9.4); l.rotation.y = PI / 2; g.add(l); }
   const bcols = ['#f6b26b', '#9fc5e8', '#b6d7a8', '#ea9999', '#d5a6bd', '#ffe599'];
@@ -455,8 +465,11 @@ export function buildShell(S) {
     const cap = box(w + .02, .16, dd + .02, trimM); at(cap, (x0 + x1) / 2, h + .08, (z0 + z1) / 2); g.add(cap);
     S.walls.push({ x0, x1, z0, z1 });
   };
-  addWall(B.x0 - .4, B.x1 + .4, -8.6, -8.0, H);
-  if (look.wainscot) g.add(at(box(B.x1 - B.x0, 1.0, .04, look.wainscot), cx, .5, -7.97));   // ốp chân tường
+  // tường sau, chừa chỗ cho phòng ban gắn phía sau (vách riêng của khu nhân viên)
+  const holes = S.backRooms().map(([a, b]) => [a, b]).sort((p, q) => p[0] - q[0]); S._br = null;
+  const segs = []; let sx0 = B.x0 - .4; for (const [a, b] of holes) { if (a > sx0) segs.push([sx0, a]); sx0 = Math.max(sx0, b); } if (B.x1 + .4 > sx0) segs.push([sx0, B.x1 + .4]);
+  for (const [a, b] of segs) { addWall(a, b, -8.6, -8.0, H); if (look.wainscot) g.add(at(box(b - a, 1.0, .04, look.wainscot), (a + b) / 2, .5, -7.97)); }   // + ốp chân tường
+  const onWall = (x, half) => segs.some(([a, b]) => x - half >= a && x + half <= b);
   for (const sx of [-1, 1]) {
     const lane = ((sx > 0 && d.laneR) || (sx < 0 && d.laneL)) && (sx > 0 ? B.x1 >= S.Bmax.x1 : B.x0 <= S.Bmax.x0);
     const xa = sx > 0 ? B.x1 : B.x0 - .4, xb = sx > 0 ? B.x1 + .4 : B.x0;
@@ -477,22 +490,25 @@ export function buildShell(S) {
   // cửa sổ tường sau
   const nWin = look.windows ?? 1;
   if (nWin > 0) for (let x = B.x0 + 2.5; x <= B.x1 - 2.4; x += 7.5) {
+    if (!onWall(x, nWin > 1 ? 1.7 : 1.2)) continue;
     const big = nWin > 1, ww = big ? 3.2 : 2.2, wh = big ? 1.4 : 1.0, wy = Math.min(H * .62, H - wh / 2 - .25);
     g.add(at(box(ww, wh, .06, '#bfe6ff', { r: .15, m: .2 }), x, wy, -7.97));
     g.add(at(box(ww + .2, .12, .12, trimM), x, wy - wh / 2 - .06, -7.95));
     if (big) { g.add(at(box(ww + .2, .12, .12, trimM), x, wy + wh / 2 + .06, -7.95)); g.add(at(box(.08, wh, .08, trimM), x, wy, -7.94)); }
   }
   // đèn tường
-  if (look.lights) for (let x = B.x0 + 1.2; x <= B.x1 - 1.2; x += 3.75) { g.add(at(box(.1, .3, .1, '#8d6e63'), x, H - .45, -7.95)); g.add(at(sph(.14, '#fff3c4', 10, 8, { e: '#ffe082', ei: .8 }), x, H - .25, -7.85)); }
+  if (look.lights) for (let x = B.x0 + 1.2; x <= B.x1 - 1.2; x += 3.75) if (onWall(x, .2)) { g.add(at(box(.1, .3, .1, '#8d6e63'), x, H - .45, -7.95)); g.add(at(sph(.14, '#fff3c4', 10, 8, { e: '#ffe082', ei: .8 }), x, H - .25, -7.85)); }
   // biển hiệu trên tường sau
   const style = look.signStyle || 'board', glow = style === 'neon' || style === 'grand';
-  const sw = Math.min(fw * .55, style === 'grand' ? 13 : style === 'plain' ? 6 : 10), sh = sw * .16;
+  let sxc = cx, sw = Math.min(fw * .55, style === 'grand' ? 13 : style === 'plain' ? 6 : 10);
+  if (!onWall(cx, sw / 2)) { const best = segs.reduce((p, q) => (q[1] - q[0] > p[1] - p[0] ? q : p)); sxc = (best[0] + best[1]) / 2; sw = Math.min(sw, best[1] - best[0] - .2); }
+  const sh = sw * .16;
   const stex = signTex(look.sign, look.signColor || look.trim, look.signText || '#fff');
   const sign = new THREE.Mesh(PLANE, new THREE.MeshStandardMaterial({ map: stex, transparent: true, emissive: glow ? '#ffffff' : '#000000', emissiveMap: glow ? stex : null, emissiveIntensity: glow ? .35 : 0 }));
-  const sy = H + .95 + (style === 'grand' ? .3 : 0); sign.scale.set(sw, sh, 1); at(sign, cx, sy, -8.25); g.add(sign);
-  g.add(at(box(sw + .2, .2, .2, style === 'grand' ? '#d4af37' : '#555'), cx, sy - sh / 2 - .15, -8.3));
-  if (style === 'grand') { g.add(at(box(sw + .4, .14, .1, '#d4af37'), cx, sy + sh / 2 + .1, -8.28)); for (let i = 0; i <= 12; i++) g.add(at(sph(.08, '#fff8e1', 8, 6, { e: '#ffe082', ei: 1 }), cx - sw / 2 + sw * i / 12, sy + sh / 2 + .22, -8.24)); }
-  if (style === 'neon') g.add(at(box(sw + .14, sh + .14, .04, look.neon || '#ff4fa3', { e: look.neon || '#ff4fa3', ei: .9 }), cx, sy, -8.31));
+  const sy = H + .95 + (style === 'grand' ? .3 : 0); sign.scale.set(sw, sh, 1); at(sign, sxc, sy, -8.25); g.add(sign);
+  g.add(at(box(sw + .2, .2, .2, style === 'grand' ? '#d4af37' : '#555'), sxc, sy - sh / 2 - .15, -8.3));
+  if (style === 'grand') { g.add(at(box(sw + .4, .14, .1, '#d4af37'), sxc, sy + sh / 2 + .1, -8.28)); for (let i = 0; i <= 12; i++) g.add(at(sph(.08, '#fff8e1', 8, 6, { e: '#ffe082', ei: 1 }), sxc - sw / 2 + sw * i / 12, sy + sh / 2 + .22, -8.24)); }
+  if (style === 'neon') g.add(at(box(sw + .14, sh + .14, .04, look.neon || '#ff4fa3', { e: look.neon || '#ff4fa3', ei: .9 }), sxc, sy, -8.31));
   // mái hiên sọc trước cửa
   if (look.awning) {
     const aw = new THREE.Group(), w = dw * 2 + 1.6;
