@@ -48,6 +48,28 @@ export class Store {
     return B;
   }
   stage() { return this.st.stage || 0; }
+  /* ---------- năng suất (cung) ----------
+     Món/giây thực sự làm ra được của từng loại item, đi theo cả chuỗi: máy chế biến / bàn lắp ráp bị giới hạn bởi
+     nguyên liệu đầu vào (chia đều cho các nơi cùng nhận nguyên liệu đó). Tính lại mỗi 2 giây. */
+  supplyRates() {
+    if (this._sup && time - this._supT < 2) return this._sup;
+    const sinks = {}; for (const sk of this.sinks) sinks[sk.type] = (sinks[sk.type] || 0) + 1;
+    const memo = {}, busy = new Set();
+    const eff = t => {
+      if (t in memo) return memo[t]; if (busy.has(t)) return 0; busy.add(t); let r = 0;
+      for (const so of this.sources) {
+        const e = so.ent; if (so.type !== t || !e.lk || !LV[e.lk].iv) continue;
+        let x = 1 / LV[e.lk].iv[e.level];
+        if (e.input) x = Math.min(x, eff(e.input) / (sinks[e.input] || 1));
+        if (e.recipe) for (const k in e.recipe) x = Math.min(x, eff(k) / (sinks[k] || 1) / e.recipe[k]);
+        r += x;
+      }
+      busy.delete(t); return (memo[t] = r);
+    };
+    this._sup = { eff, sinks }; this._supT = time; return this._sup;
+  }
+  // món/giây mà một quầy có thể bán (phần của nó trong tổng năng suất mỗi loại món)
+  supplyFor(cons) { const { eff, sinks } = this.supplyRates(); let r = 0; for (const t of cons.availTypes()) r += eff(t) / (sinks[t] || 1); return r; }
   tableTier() { return isStaged(this.def) ? (stageLook(this.def, this.stage()).table ?? 0) : (this.def.table ?? 0); }
   label(html, cls, fn) { return new Label(html, cls, fn, this); }
   isUnlocked(id) { return !!this.ents[id]; }

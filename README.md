@@ -117,6 +117,13 @@ Quy ước code: mỗi file là một ES module, `import` rõ ràng những gì 
   - Nâng cấp bản thân / nhân sự (bảng ở Khu Nâng cấp, Phòng Nhân sự) mở thêm cấp theo giai đoạn.
   - Bước cuối `finish`: đủ nhân viên, quản lý và sao `starReq` thì hiện ô 🏆 Hoàn thành.
   - Thanh tiến độ trên HUD hiện tên + tiến độ của giai đoạn hiện tại; bấm để xem danh sách bước. Không có bản đồ chi nhánh.
+- **Khách tới theo năng suất cửa hàng (cầu theo cung)** – `Consumer.spawnInterval()` + `Store.supplyRates()`.
+  Engine tính số món/giây mỗi quầy bán được từ năng suất cả chuỗi (lò, máy chế biến, bàn lắp ráp – bị giới hạn bởi nguyên liệu
+  đầu vào), chia cho số món trung bình một khách mua, rồi gọi khách đủ để mua hết (`BAL.demand.util` = 1.1, mỗi ghế ăn +1.5%).
+  Nâng cấp lò, thêm máy, thêm bàn ⇒ khách đông lên tương ứng, hàng không bị ế. Thêm hai van an toàn:
+  - hàng chờ đã kín mà quầy còn ứ hàng ⇒ khách tới sau **mua sỉ** (tối đa ×`bulkMax` = 2.5);
+  - khách đầu hàng chờ quá `stall` = 5 giây cho món đang hết ⇒ trả tiền phần đã nhận rồi đi (😕), không chặn cả hàng.
+  **Theme mới không cần làm gì thêm** – chỉ cần khai báo đúng `lv.iv` (thời gian làm 1 món) cho máy; cân bằng nhịp khách nằm ở `BAL.demand`.
 - **Nâng cấp đổi hình dáng.** Mỗi cấp của máy/quầy thêm chi tiết mới chứ không chỉ đổi màu (`tiers()` trong `models.js`):
   máy tủ có đèn hộp → nắp inox + dải LED → vương miện vàng; quầy bán có kính chắn + bảng menu → mặt đá + đèn thả → bảng
   menu LED + viền vàng; lò pizza (theme) đi từ lò gạch → lò vòm → vòm khảm gạch men → vòm đồng viền vàng.

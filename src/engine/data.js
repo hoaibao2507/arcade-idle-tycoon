@@ -42,6 +42,12 @@ export const BAL = {
   rep: { stars: [40, 150, 380, 800, 1500], priceStep: .06, spawnStep: .04, reward: 60, quest: 3, happy: 2, ok: 1 },
   // Sự kiện ngẫu nhiên: lần đầu sau `first` giây, sau đó mỗi `every` giây (ngẫu nhiên trong khoảng)
   event: { first: 120, every: [160, 260], minUnlocked: 2 },
+  // CẦU THEO CUNG: khách đến nhanh dần theo năng suất máy móc (món/giây quầy có thể bán) và số bàn ăn,
+  // để cửa hàng nâng cấp lên thì lượng khách cũng tăng tương xứng (xem Consumer.spawnInterval).
+  //   util: số món khách muốn mua / số món làm ra (1.1 = khách hơi nhiều hơn hàng, luôn có người chờ)
+  //   perSeat: mỗi ghế ăn tại chỗ làm khách tới thêm 1.5%   min: khoảng cách tối thiểu giữa 2 khách (giây)
+  //   bulkMax: khi hàng chờ đã kín mà quầy còn ứ hàng, khách mua nhiều hơn tối đa ×bulkMax
+  demand: { util: 1.1, perSeat: .015, min: { walker: 1.1, car: 2.4, bike: 2.0 }, bulkMax: 2.5, stall: 5 },   // stall: giây chờ món hết hàng trước khi trả phần đã nhận
   staffReq: 2,                                     // số nhân viên phục vụ cần có để chi nhánh "tự động hoàn toàn" (store.staffReq ghi đè)
 };
 /* ---------- Cửa hàng theo GIAI ĐOẠN (store.stages + store.plan) ----------

@@ -209,16 +209,37 @@ export class Consumer extends Ent {
     else if (types.length === 1) need[types[0]] = randi(1, 2 + Math.floor(p * 2.6));
     else for (const t of types) if (Math.random() < .7) need[t] = randi(1, 2);
     if (!Object.keys(need).length) need[types[0]] = 1;
+    if (this.bulk > 1) for (const t in need) need[t] = Math.max(1, Math.round(need[t] * this.bulk));   // quầy ứ hàng -> khách mua sỉ
     return need;
   }
   nextNeed(c) { for (const t in c.need) if (c.need[t] > 0 && this.stocks[t] && this.stocks[t].n > 0) return t; return null; }
+  // Khoảng cách giữa 2 khách: lấy nhịp nhanh hơn giữa
+  //  - nhịp gốc (BAL.spawn × cấp quầy × sao danh tiếng)
+  //  - nhịp theo CUNG: số món quầy này có thể bán mỗi giây (từ năng suất cả chuỗi sản xuất) ÷ số món trung bình một khách mua
+  // → nâng cấp lò / thêm máy / thêm bàn thì khách đông lên tương ứng, hàng không bị ế.
+  spawnInterval() {
+    const D = BAL.demand, base = (BAL.spawn[this.kind] || 5) * LV[this.lk].spawn[this.level] * (1 - BAL.rep.spawnStep * this.S.star());
+    const rate = this.S.supplyFor(this); if (!(rate > 0)) return base;
+    const seats = this.tables().reduce((n, t) => n + t.seats.length, 0);
+    const byDemand = this.avgOrder() / (rate * D.util * (1 + D.perSeat * seats));
+    return Math.max(D.min[this.kind] ?? 1.2, Math.min(base, byDemand));
+  }
+  // số món trung bình một khách mua (lấy mẫu makeOrder – đúng cả khi theme tự viết cách gọi món)
+  avgOrder() {
+    const types = this.availTypes(), key = types.join() + '|' + Math.round(this.S.progress() * 10);
+    if (this._ao && this._ao.key === key) return this._ao.v;
+    const b = this.bulk; this.bulk = 1; let n = 0; for (let i = 0; i < 40; i++) for (const v of Object.values(this.makeOrder(types))) n += v; this.bulk = b;
+    this._ao = { key, v: Math.max(1, n / 40) }; return this._ao.v;
+  }
   spawnTick(dt) {
     this.spawnT -= dt;
     if (this.spawnT <= 0) {
-      const base = BAL.spawn[this.kind] || 5;
-      this.spawnT = base * LV[this.lk].spawn[this.level] * rand(.8, 1.25) * this.S.spawnMul * (1 - BAL.rep.spawnStep * this.S.star());
+      this.spawnT = this.spawnInterval() * rand(.8, 1.25) * this.S.spawnMul;
       const types = this.availTypes();
-      if (types.length && this.crowd() < this.maxQ() && this.canSpawn()) this.S.spawnClient(this, types);
+      // hàng chờ đã kín mà quầy vẫn ứ hàng: khách tới sau mua nhiều hơn (mua sỉ) để quầy tiêu thụ kịp năng suất
+      const full = this.crowd() >= this.maxQ(), stocked = types.some(t => this.stocks[t].n >= this.stocks[t].cap * .6);
+      this.bulk = full && stocked ? Math.min(BAL.demand.bulkMax, (this.bulk || 1) + .2) : Math.max(1, (this.bulk || 1) - .1);
+      if (types.length && !full && this.canSpawn()) this.S.spawnClient(this, types);
     }
   }
   update(dt) {
@@ -231,6 +252,11 @@ export class Consumer extends Ent {
       if (this.serveT <= 0) {
         const t = this.nextNeed(c);
         if (t) { const m = this.stocks[t].pop(); c.receive(m, t); this.serveT = LV[this.lk].serve[this.level]; if (P.pos.distanceToSquared(this.group.position) < 60) Sfx.play('serve'); }
+        // món khách gọi đang hết hàng: chờ một lúc rồi trả tiền phần đã nhận, không chặn cả hàng phía sau
+        else if (c.pending === 0 && Object.values(c.need).some(v => v > 0) && (c.stall = (c.stall || 0) + dt) > BAL.demand.stall && Object.keys(c.order).some(k => c.order[k] > c.need[k])) {
+          for (const k in c.need) { c.order[k] -= Math.max(0, c.need[k]); c.need[k] = 0; if (c.order[k] <= 0) delete c.order[k]; }
+          floatText('😕', c.payPos(V()).setY(2.3), 'e');
+        }
       }
       if (!c.paid && c.pending === 0 && Object.values(c.need).every(v => v <= 0)) {
         c.paid = true; this.pay(c); this.queue.shift(); c.onPaid();
