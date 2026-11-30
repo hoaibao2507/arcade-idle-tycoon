@@ -27,7 +27,7 @@ export class Store {
     this.si = si; this.def = STORES[si]; this.st = storeState(si); this.mult = storeMult(si);
     this.group = new THREE.Group(); scene.add(this.group);
     this.ents = {}; this.entList = []; this.zones = []; this.obstacles = []; this.walls = []; this.clients = []; this.staff = []; this.workers = []; this.tables = [];
-    this.consumers = []; this.sinks = []; this.sources = []; this.piles = []; this.labels = []; this.uz = {}; this.lockTiles = {}; this.spawnMul = 1; this.trashCan = null; this.traffic = []; this.trafficT = 1;
+    this.consumers = []; this.sinks = []; this.sources = []; this.piles = []; this.labels = []; this.uz = {}; this.lockTiles = {}; this.spawnMul = 1; this.trashCan = null; this.trashCans = []; this.traffic = []; this.trafficT = 1;
     this.Bmax = storeBounds(this.def);       // mặt bằng tối đa (gồm cả khu mở rộng)
     const lanes = this.def.ents.filter(e => e.lane).map(e => Math.abs(e.lane.x) + 2);
     const nx = Math.max(20, -this.Bmax.x0 + 3, this.Bmax.x1 + 3, ...lanes);   // lưới tìm đường phủ cả khu mở rộng xa nhất
@@ -53,6 +53,8 @@ export class Store {
     return B;
   }
   stage() { return this.st.stage || 0; }
+  // thùng rác gần (x, z) nhất – tiệm lớn có nhiều thùng
+  nearestTrash(x, z) { let b = null, bd = 1e9; for (const t of this.trashCans) { const d = (t.def.x - x) ** 2 + (t.def.z - z) ** 2; if (d < bd) { bd = d; b = t; } } return b; }
   // phòng ban gắn sau tường sau (đã mua): [x0, x1, zBack]
   backRooms() { return this.def.ents.filter(e => isBackRoom(e) && (this.st.unlocked[e.id] || e.cost === 0)).map(e => [e.x - e.room.w / 2, e.x + e.room.w / 2, e.z - e.room.d / 2]); }
   // giới hạn z phía sau của người chơi tại x (vào được trong phòng ban sau tường)
@@ -202,7 +204,7 @@ export class Store {
       // stageCost[seg]: hệ số giá theo giai đoạn – giai đoạn sau thu nhập cao hơn nên mọi thứ mua ở đó đắt hơn tương ứng
       const e = E(x.id), ent = this.ents[x.id], sm = (d.stageCost && d.stageCost[x.seg]) || 1, m = this.mult * sm;
       if (x.kind === 'ent') this.uz[k] = new UnlockZone(this, k, ...tileXZ(e), e.cost * BAL.costScale * m, entIcon(e), roleOf(e) === 'area' ? 'area' : 'n', () => this.unlockEnt(e), entName(e));
-      else if (x.kind === 'lv') this.uz[k] = new UnlockZone(this, k, e.up[0], e.up[1], levelCost(ent.lk, ent.level, this.si) * sm, '⬆️', 'lv', () => this.levelUp(ent), 'Lv' + (ent.level + 2));
+      else if (x.kind === 'lv') this.uz[k] = new UnlockZone(this, k, e.up[0], e.up[1], levelCost(ent.lk, ent.level, this.si) * sm * (d.lvMul || 1), '⬆️', 'lv', () => this.levelUp(ent), 'Lv' + (ent.level + 2));
       else if (x.kind === 'cash') this.uz[k] = new UnlockZone(this, k, e.hire[0], e.hire[1], cashierCost(e, this.si) * sm, '💁', 'lv', () => this.hireCashier(ent), 'Thu ngân');
       else if (x.kind === 'stage') { const sg = d.stages[x.n], p = sg.at || d.expand; this.uz[k] = new UnlockZone(this, k, p[0], p[1], sg.cost * BAL.costScale * this.mult, sg.icon || '🏗️', 'gold', () => this.stageUp(), 'Nâng cấp: ' + sg.name); toast(`${sg.icon || '🏗️'} Có thể nâng cấp cửa hàng thành <b>${sg.name}</b>!`); }
       else { this.uz[k] = new UnlockZone(this, k, d.expand[0], d.expand[1], d.expandCost * BAL.costScale * m, '🏆', 'gold', () => this.finish(), 'Chinh phục'); toast('🏆 Ô CHINH PHỤC đã xuất hiện – đích cuối cùng!'); }
@@ -272,16 +274,29 @@ export class Store {
     const held = s.stack.n + s.stack.incoming;
     if (held > 0) {
       const t = s.stack.curType();
-      if (t === 'trash') return this.trashCan ? { kind: 'dump', dstZone: this.trashCan.zone, srcRes: 0, dstRes: 0 } : null;
+      if (t === 'trash') { const can = this.nearestTrash(s.w.pos.x, s.w.pos.z); return can ? { kind: 'dump', can, dstZone: can.zone, srcRes: 0, dstRes: 0 } : null; }
       const sk = this.bestSink(t);
       if (sk) { const want = Math.min(held, sk.stack.free() - sk.stack.res); sk.stack.res += want; return { kind: 'deliver', dst: sk.stack, dstZone: sk.zone, dstRes: want, srcRes: 0 }; }
       return null;
     }
     // Priority 1 — clean tables
     if (this.trashCan) for (const tb of this.tables) {
-      if (tb.trash.n > 0 && !tb.reserved) { tb.reserved = true; return { kind: 'clean', src: tb.trash, srcZone: tb.zone, table: tb, want: 99, dstZone: this.trashCan.zone, srcRes: 0, dstRes: 0 }; }
+      if (tb.trash.n > 0 && !tb.reserved) { tb.reserved = true; const can = this.nearestTrash(tb.def.x, tb.def.z); return { kind: 'clean', src: tb.trash, srcZone: tb.zone, table: tb, want: 99, can, dstZone: can.zone, srcRes: 0, dstRes: 0 }; }
     }
-    // Priority 2 & 3 — restock sinks from sources (prefer empty sinks and near-full producers)
+    // Priority 2 — đứng máy: máy chế biến có việc mà chưa ai đứng / máy sản xuất hết mẻ cần nạp
+    // (tối đa ~60% số nhân viên đứng máy cùng lúc để vẫn còn người bê hàng)
+    const ops = this.staff.filter(x => x.task && (x.task.kind === 'operate' || x.task.kind === 'load')).length;
+    if (ops < Math.max(1, Math.floor(this.staff.length * .6))) {
+      let bestE = null, bd = 1e9;
+      for (const e of this.entList) {
+        if (!e.attend || e.op) continue;
+        const need = e.workZone ? e.hasWork() : (e.batch <= 0 && e.out.n + e.out.incoming < e.out.cap && !e.manned());
+        if (!need) continue;
+        const d = (e.def.x - s.w.pos.x) ** 2 + (e.def.z - s.w.pos.z) ** 2; if (d < bd) { bd = d; bestE = e; }
+      }
+      if (bestE) { bestE.op = s; return bestE.workZone ? { kind: 'operate', ent: bestE, dstZone: bestE.workZone, srcRes: 0, dstRes: 0 } : { kind: 'load', ent: bestE, dstZone: bestE.zone, srcRes: 0, dstRes: 0 }; }
+    }
+    // Priority 3 & 4 — restock sinks from sources (prefer empty sinks and near-full producers)
     let best = null, bs = -1;
     for (const sk of this.sinks) {
       const st = sk.stack, cap = st.cap, need = cap - st.n - st.incoming - st.res; if (need <= 0) continue;
@@ -525,7 +540,8 @@ export function buildShell(S) {
   // chậu cây
   const nPl = look.plants ?? 4, spots = [[B.x0 + .6, -7.4], [B.x1 - .6, -7.4], [B.x0 + .6, 6.4], [B.x1 - .6, 6.4]];
   for (let x = B.x0 + 4; x < B.x1 - 3; x += 4) if (Math.abs(x - dx) > dw + 1.2) spots.push([x, 6.55]);
-  for (const [x, z] of spots.slice(0, nPl)) { const p = buildPlant(r, look.bigPlants); at(p, x, 0, z); g.add(p); }
+  const blocked = (x, z) => S.obstacles.some(o => !o.area && x > o.x0 - .45 && x < o.x1 + .45 && z > o.z0 - .45 && z < o.z1 + .45);   // không đặt chậu cây đè lên thùng rác, máy…
+  for (const [x, z] of spots.filter(([x, z]) => !blocked(x, z)).slice(0, nPl)) { const p = buildPlant(r, look.bigPlants); at(p, x, 0, z); g.add(p); }
   // bồn hoa ngoài mặt tiền
   if (look.planters) for (const s of [-1, 1]) { const x = dx + s * (dw + 3.4); g.add(at(rbox(2.2, .4, .5, .05, look.trim), x, .2, 7.55)); for (let i = 0; i < 5; i++) g.add(at(sph(.14, ['#ff5252', '#ffd23f', '#ff80ab', '#ffffff', '#ff5252'][i], 8, 6), x - .8 + i * .4, .48, 7.55)); }
   mergeStatic(g, 12); freeze(g);   // vỏ cửa hàng đứng yên: gộp theo vật liệu & ô lưới

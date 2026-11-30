@@ -27,7 +27,7 @@ export class Staff {
   goDst() { this.state = 'toDst'; const p = this.zonePt(this.task.dstZone); this.w.goTo(p.x, p.z); this.t = 0; }
   end() {
     const T = this.task;
-    if (T) { if (T.dst) T.dst.res = Math.max(0, T.dst.res - T.dstRes); if (T.src) T.src.res = Math.max(0, T.src.res - T.srcRes); if (T.table) T.table.reserved = false; }
+    if (T) { if (T.dst) T.dst.res = Math.max(0, T.dst.res - T.dstRes); if (T.src) T.src.res = Math.max(0, T.src.res - T.srcRes); if (T.table) T.table.reserved = false; if (T.ent && T.ent.op === this) T.ent.op = null; }
     this.task = null; this.state = 'idle'; this.think = 0;
   }
   update(dt) {
@@ -58,12 +58,20 @@ export class Staff {
         }
         break;
       }
-      case 'toDst': if (this.w.arrived) { this.state = 'drop'; this.t = 0; } break;
+      case 'toDst': if (this.w.arrived) { this.state = T.kind === 'operate' || T.kind === 'load' ? 'operate' : 'drop'; this.t = 0; } break;
+      case 'operate': {   // đứng máy (máy chế biến) hoặc nạp mẻ (máy sản xuất)
+        this.t += dt; const e = T.ent, p = this.h.root.position, g = e.group.position;
+        this.w.faceTo(Math.atan2(g.x - p.x, g.z - p.z), dt);
+        this.h.arms[0].rotation.x = -1.1 + Math.sin(time * 12) * .2; this.h.arms[1].rotation.x = -1.1 + Math.cos(time * 12) * .2;
+        const done = T.kind === 'load' ? e.batch > 0 || this.t > 4 : !e.hasWork() || this.t > 18;
+        if (done) this.end();
+        break;
+      }
       case 'drop': {
         if (st.incoming > 0) break;
         if (st.n === 0) { this.end(); break; }
         if (this.xfer > 0) break;
-        if (T.kind === 'clean' || T.kind === 'dump') { const m = st.pop(); S.trashCan.dump(m); this.xfer = .08; }
+        if (T.kind === 'clean' || T.kind === 'dump') { const m = st.pop(); (T.can || S.trashCan).dump(m); this.xfer = .08; }
         else if (T.dst.canTake(st.curType())) {
           transfer(st, T.dst, { dur: .24 }); this.xfer = .13; this.t = 0;
           if (T.dstRes > 0) { T.dstRes--; T.dst.res = Math.max(0, T.dst.res - 1); }
@@ -72,6 +80,8 @@ export class Staff {
       }
     }
     st.updateSway(dt, this.w.cur * this.w.speed, 0);
+    // đang đứng ở ô nào (để máy biết có người nạp mẻ / đứng máy)
+    this.atZone = this.state === 'pick' ? this.task && this.task.srcZone : (this.state === 'operate' || this.state === 'drop') ? this.task && this.task.dstZone : null;
   }
 }
 

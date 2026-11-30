@@ -134,6 +134,13 @@ Quy ước code: mỗi file là một ES module, `import` rõ ràng những gì 
   (`outfits.playerTiers[0..3]`, có thể có `badge`, `hat: 'chef2'` mũ bếp trưởng cao); nhân viên đổi đồng phục theo Tốc độ + Sức chứa
   nhân viên (`outfits.staffTiers[0..3]`). Nâng cấp đổi bậc thì có hiệu ứng và thông báo.
 - **Giới hạn 60 khung hình/giây** (`game.js`) – màn hình 90/120/144Hz không vẽ gấp đôi, đỡ nóng máy.
+- **Máy cần người đứng** (`attend: true` trong station):
+  - Máy sản xuất chạy theo **mẻ** (`lv.batch[cấp]` món/mẻ): người chơi hoặc nhân viên đứng ở ô lấy hàng ~0,5s để nạp mẻ mới;
+    hết mẻ thì dừng và hiện 🙋 CẦN NGƯỜI NẠP.
+  - Máy chế biến / bàn lắp ráp chỉ chạy khi có người đứng ở **ô làm việc** màu xanh phía trước máy (`workZ` chỉnh khoảng cách).
+  - Nhân viên tự đi nạp mẻ / đứng máy (tối đa ~60% số nhân viên cùng lúc, số còn lại bê hàng) → tiệm nhiều máy cần nhiều nhân viên.
+- **Nhịp tăng trưởng**: `lvMul` (store) nhân giá mọi bước nâng cấp máy; nâng cấp bản thân / nhân sự nhân `stageCost` của giai đoạn hiện tại
+  (và `padMul`). Theme pizza sau khi chỉnh: bot chơi ~125 phút để chinh phục, giai đoạn sau 25–30 phút.
 - **Bảng đơn đặt tiệc** (`k: 'orderboard'`, role `orders`): định kỳ có một đơn lớn nhiều món, có hạn giờ (cỡ đơn theo năng suất hiện tại,
   tối đa `lv.max` theo cấp). Người chơi / nhân viên xếp hàng lên pallet (nhân viên ưu tiên đơn tiệc); đủ đơn trả ×`lv.bonus` giá bán
   + danh tiếng, hết hạn chỉ nhận 60% phần đã giao. Entity cần `acc` (món nhận) và `money`. Nhiệm vụ loại `order` (n).

@@ -150,7 +150,7 @@ export function questTarget(q, out) {
     }
     case 'collect': { let p = null; for (const pl of S.piles) if (pl.stack.n > 0 && (!p || pl.total > p.total)) p = pl; return p ? out.set(p.zone.x, 0, p.zone.z) : null; }
     case 'clean': {
-      if (t === 'trash' && S.trashCan) return out.set(S.trashCan.zone.x, 0, S.trashCan.zone.z);
+      if (t === 'trash' && S.trashCan) { const c = S.nearestTrash(P.pos.x, P.pos.z); return out.set(c.zone.x, 0, c.zone.z); }
       const tb = S.tables.find(x => x.trash.n > 0); return tb ? out.set(tb.def.x, 0, tb.def.z) : null;
     }
     case 'upgrade': { const pad = S.ents[['hire', 'sspeed', 'scap', 'mgr'].includes(q.key) ? 'padHR' : 'padP']; return pad && !panelPad ? out.set(pad.def.x, 0, pad.def.z) : null; }
@@ -281,7 +281,8 @@ export function refreshLooks(fx) {
 export function resetLooks() { _lookKey = { p: '', s: '' }; }
 export let toastT = null;
 export function toast(msg) { const el = $('toast'); el.innerHTML = msg; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 2200); }
-export const upgCost = key => { const u = UPG[key], n = store.st.upg[key] - u.start; return Math.round(u.base * Math.pow(u.g, n) * store.mult); };
+// cửa hàng theo giai đoạn: nâng cấp bản thân / nhân sự đắt dần theo giai đoạn (stageCost, padMul) – thu nhập về sau lớn hơn nhiều
+export const upgCost = key => { const u = UPG[key], n = store.st.upg[key] - u.start, d = store.def, sm = isStaged(d) ? Math.max(1, (d.stageCost || [])[store.stage()] || 1) * (d.padMul || 1) : 1; return Math.round(u.base * Math.pow(u.g, n) * store.mult * sm); };
 export function openPanel(pad) { panelPad = pad; $('pTitle').textContent = pad.kind === 'padP' ? '💪 Nâng cấp bản thân' : '👥 Quản lý nhân sự'; renderPanel(); $('panel').classList.add('on'); }
 export function closePanel() { panelPad = null; $('panel').classList.remove('on'); }
 export function renderPanel(soft) {

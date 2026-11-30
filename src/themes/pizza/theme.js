@@ -148,10 +148,10 @@ defineTheme({
 
   /* ---------- Loại trạm (station). counter/drive/dock/table/trash/pad là có sẵn trong engine ---------- */
   stations: {
-    oven: { role: 'producer', name: 'Lò nướng', icon: '🍕', model: buildOven, lv: { max: 3, iv: [2.6, 2.1, 1.7, 1.35], cap: [5, 8, 11, 14], base: 100 } },
-    soda: { role: 'producer', name: 'Máy nước ngọt', icon: '🥤', item: 'soda', model: { type: 'machine', color: '#e53935', label: 'SODA', levelColors: ['#e53935', '#d81b60', '#5e35b1', '#c9a227'] }, lv: { max: 3, iv: [2.6, 2.1, 1.7, 1.3], cap: [6, 10, 14, 18], base: 110 } },
-    dessert: { role: 'producer', name: 'Tủ bánh ngọt', icon: '🧁', item: 'dessert', model: { type: 'display', color: '#f8a5c2', levelColors: ['#f8a5c2', '#f783ac', '#cc5de8', '#c9a227'] }, lv: { max: 3, iv: [2.8, 2.3, 1.8, 1.4], cap: [6, 10, 14, 18], base: 120 } },
-    pack: { role: 'converter', name: 'Bàn đóng hộp', icon: '📦', input: 'pizza', output: 'box', model: { type: 'workbench', color: '#deb887', levelColors: ['#deb887', '#c8a06a', '#90a4ae', '#d4af37'] }, lv: { max: 3, iv: [1.8, 1.4, 1.1, .8], cap: [5, 8, 11, 14], base: 120 } },
+    oven: { role: 'producer', name: 'Lò nướng', icon: '🍕', model: buildOven, attend: true, lv: { max: 3, iv: [2.6, 2.1, 1.7, 1.35], cap: [5, 8, 11, 14], batch: [3, 4, 5, 6], base: 100 } },
+    soda: { role: 'producer', attend: true, name: 'Máy nước ngọt', icon: '🥤', item: 'soda', model: { type: 'machine', color: '#e53935', label: 'SODA', levelColors: ['#e53935', '#d81b60', '#5e35b1', '#c9a227'] }, lv: { max: 3, iv: [2.6, 2.1, 1.7, 1.3], cap: [6, 10, 14, 18], batch: [4, 5, 6, 8], base: 110 } },
+    dessert: { role: 'producer', attend: true, name: 'Tủ bánh ngọt', icon: '🧁', item: 'dessert', model: { type: 'display', color: '#f8a5c2', levelColors: ['#f8a5c2', '#f783ac', '#cc5de8', '#c9a227'] }, lv: { max: 3, iv: [2.8, 2.3, 1.8, 1.4], cap: [6, 10, 14, 18], batch: [4, 5, 6, 8], base: 120 } },
+    pack: { role: 'converter', attend: true, name: 'Bàn đóng hộp', icon: '📦', input: 'pizza', output: 'box', model: { type: 'workbench', color: '#deb887', levelColors: ['#deb887', '#c8a06a', '#90a4ae', '#d4af37'] }, lv: { max: 3, iv: [1.8, 1.4, 1.1, .8], cap: [5, 8, 11, 14], base: 120 } },
   },
 
   /* ---------- MỘT cửa hàng duy nhất lớn dần qua 5 giai đoạn ----------
@@ -162,7 +162,7 @@ defineTheme({
       name: 'Slice Street', icon: '🍕', sign: 'PIZZA', floor: ['#f4dcb4', '#ebcf9f'], wall: '#fbf3e4', trim: '#e0533d',
       base: [-5, 5], door: 0, sides: [-1, 1], rest: [-1.2, -3.2], expand: [-.6, 3.0], van: [-1.6, 5.8], expandCost: 2000,
       laneR: true, laneL: true, starReq: 5, staffReq: 6,
-      stageCost: [.8, .7, 1.5, 1.8, 3.0, 9.0],   // hệ số giá mọi thứ mua ở từng giai đoạn (theo thu nhập)   // nhà hàng lớn cần đủ người bưng hàng cho ~9 máy
+      stageCost: [.8, .7, 1.5, 1.8, 3.0, 9.0], lvMul: 2.2,   // lvMul: nâng cấp máy đắt hơn mở máy mới   // hệ số giá mọi thứ mua ở từng giai đoạn (theo thu nhập)   // nhà hàng lớn cần đủ người bưng hàng cho ~9 máy
       stages: [
         { name: 'Tiệm Pizza Nhỏ', icon: '🏠',
           look: { sign: 'PIZZA NHỎ', signStyle: 'plain', windows: 0, plants: 2, table: 0, wallH: 2.2 } },
@@ -190,7 +190,7 @@ defineTheme({
         // --- Tiệm nhỏ (x -5..5) ---
         { id: 'oven1', k: 'oven', item: 'pizza', x: 1.4, z: -6.7, cost: 0, up: [1.4, -3.75] },
         { id: 'counter', k: 'counter', acc: ['pizza', 'soda', 'dessert'], x: 1.2, z: -1.0, cost: 0, money: [-2.0, -1.0], up: [4.2, -.2], hire: [4.2, 1.6], hireCost: 80, tables: ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8'], dine: .5 },
-        { id: 'trash', k: 'trash', x: -4.2, z: -3.4, cost: 0 },
+        { id: 'trash', k: 'trash', x: 4.4, z: 6.3, cost: 0 },   // góc trước bên phải, sát tường – ngoài mọi lối đi
         { id: 't1', k: 'table', x: -3.4, z: 1.6, cost: 20 },
         // khu nhân viên: 2 phòng gắn phía sau tường sau (vách riêng), cửa mở vào bếp; ô mua đặt ở lối đi trước cửa
         { id: 'padP', k: 'padP', name: 'Phòng Tập & Thay Đồ', x: -3.4, z: -9.3, room: { w: 2.4, d: 2.6 }, tile: [-3.4, -6.6], cost: 40 },
@@ -209,12 +209,14 @@ defineTheme({
         { id: 't5', k: 'table', x: -7.4, z: 1.6, cost: 400 },
         { id: 'oven3', k: 'oven', item: 'pizza', x: 9.1, z: -2.6, rot: -PI / 2, cost: 480, up: [9.0, -.4] },
         { id: 't6', k: 'table', x: -7.4, z: 4.8, cost: 520 },
+        { id: 'trash2', k: 'trash', name: 'Thùng rác cánh trái', x: -5.4, z: 6.5, cost: 60 },
         // --- Nhà hàng: sảnh phải (x 10..16) + làn Drive-Thru ---
         { id: 'hallR', k: 'area', name: 'Sảnh phải', rect: [10, -8, 16, 7], x: 8.0, z: 3.2 },
-        { id: 'pack1', k: 'pack', x: 12.6, z: -6.9, cost: 600, up: [12.6, -5.2] },
-        { id: 'drive', k: 'drive', acc: ['box', 'soda'], x: 15.3, z: -2.4, rot: PI / 2, cost: 750, money: [13.2, .2], up: [11.6, -3.6], hire: [11.4, -1.9], hireCost: 200, lane: { x: 18.4, stop: -2.4 } },
+        { id: 'pack1', k: 'pack', x: 12.6, z: -6.9, cost: 600, up: [12.6, -4.4] },
+        { id: 'drive', k: 'drive', acc: ['box', 'soda'], x: 15.3, z: -2.4, rot: PI / 2, cost: 750, money: [13.2, .2], up: [11.0, -3.0], hire: [11.4, -1.2], hireCost: 200, lane: { x: 18.4, stop: -2.4 } },
         { id: 't7', k: 'table', x: 12.6, z: 2.4, cost: 650 },
         { id: 't8', k: 'table', x: 12.6, z: 5.2, cost: 800 },
+        { id: 'trash3', k: 'trash', name: 'Thùng rác sảnh phải', x: 15.4, z: 6.4, cost: 80 },
         // --- Đại nhà hàng: phòng VIP (x -16.5..-10) ---
         { id: 'vipL', k: 'area', name: 'Phòng VIP', icon: '👑', rect: [-16.5, -8, -10, 7], x: -8.0, z: -1.0 },
         { id: 'oven5', k: 'oven', item: 'pizza2', name: 'Lò Pizza hải sản', icon: '🦐', domeColor: '#3a86b5', x: -13.2, z: -6.7, cost: 900, up: [-15.6, -6.4] },
@@ -224,10 +226,11 @@ defineTheme({
         { id: 'v2', k: 'table', vip: true, x: -10.3, z: 1.9, cost: 800 },
         { id: 'v3', k: 'table', vip: true, x: -15.2, z: 5.0, cost: 900 },
         { id: 'v4', k: 'table', vip: true, x: -10.3, z: 5.0, cost: 1000 },
+        { id: 'trash4', k: 'trash', name: 'Thùng rác phòng VIP', x: -12.75, z: 6.45, cost: 100 },
         // --- Trung tâm tiệc & giao hàng (x -22.5..-16.5) + làn shipper bên trái ---
         { id: 'hub', k: 'area', name: 'Tiệc & giao hàng', icon: '🛵', rect: [-22.5, -8, -16.5, 7], x: -14, z: 0 },
         { id: 'orders', k: 'orderboard', acc: ['pizza', 'soda', 'dessert', 'box'], x: -19.5, z: -1.8, cost: 1200, money: [-17.6, 1.0], up: [-17.4, -3.6] },
-        { id: 'pack2', k: 'pack', x: -19.5, z: -6.9, cost: 1000, up: [-19.5, -5.2] },
+        { id: 'pack2', k: 'pack', x: -19.5, z: -6.9, cost: 1000, up: [-19.5, -4.4] },
         { id: 'dock', k: 'dock', acc: ['box'], x: -21.8, z: 3.6, rot: -PI / 2, cost: 1400, money: [-21.0, 5.9], up: [-18.6, 3.4], hire: [-18.6, 5.4], hireCost: 260, cashX: -1.3, lane: { x: -24.9, stop: 3.6 } },
       ],
       plan: [
@@ -236,11 +239,11 @@ defineTheme({
         // 2. Tiệm Pizza
         'padHR', 'oven2', 'soda', 't3', 'lv:soda', 't4', 'lv:oven1', 'lv:oven2', 'stage',
         // 3. Pizzeria
-        't5', 'dessert', 'soda2', 'lv:soda', 'oven3', 'lv:dessert', 't6', 'lv:soda2', 'lv:counter', 'lv:oven3', 'stage',
+        't5', 'dessert', 'soda2', 'lv:soda', 'oven3', 'lv:dessert', 't6', 'trash2', 'lv:soda2', 'lv:counter', 'lv:oven3', 'stage',
         // 4. Nhà hàng
-        't7', 'pack1', 'drive', 'cash:drive', 'lv:pack1', 'lv:soda2', 't8', 'lv:drive', 'lv:dessert', 'lv:oven1', 'lv:oven2', 'lv:counter', 'stage',
+        't7', 'pack1', 'drive', 'cash:drive', 'lv:pack1', 'lv:soda2', 't8', 'trash3', 'lv:drive', 'lv:dessert', 'lv:oven1', 'lv:oven2', 'lv:counter', 'stage',
         // 5. Đại nhà hàng
-        'vip', 'v1', 'oven5', 'cash:vip', 'v2', 'lv:oven5', 'v3', 'lv:vip', 'v4', 'cheese', 'lv:dessert', 'lv:oven3', 'lv:pack1', 'lv:drive', 'lv:soda', 'lv:soda2', 'lv:vip', 'lv:oven5', 'lv:cheese', 'stage',
+        'vip', 'v1', 'oven5', 'cash:vip', 'v2', 'lv:oven5', 'v3', 'lv:vip', 'v4', 'trash4', 'cheese', 'lv:dessert', 'lv:oven3', 'lv:pack1', 'lv:drive', 'lv:soda', 'lv:soda2', 'lv:vip', 'lv:oven5', 'lv:cheese', 'stage',
         // 6. Trung tâm tiệc & giao hàng
         'orders', 'pack2', 'dock', 'cash:dock', 'lv:orders', 'lv:pack2', 'lv:dock', 'lv:orders', 'lv:dock', 'lv:pack2', 'lv:orders', 'finish',
       ],

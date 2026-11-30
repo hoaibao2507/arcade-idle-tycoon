@@ -40,24 +40,36 @@ export class Producer extends Ent {
     S.sources.push({ stack: this.out, zone: this.zone, ent: this, type: this.item });
     this.p = Math.random() * .5;
     this.fullTag = new Label('<div class="tag">ĐẦY</div>', 'c', o => this.w(0, .3, o).setY(2.75), S); this.fullTag.show(false);
+    // station.attend: máy chạy theo MẺ – người chơi / nhân viên đứng ở ô lấy hàng ~0.5s để nạp mẻ mới (lv.batch món / mẻ)
+    this.attend = !!st.attend; this.batch = 0; this.loadT = 0; this.op = null;
+    if (this.attend) { this.needTag = new Label('<div class="tag need">🙋 CẦN NGƯỜI NẠP</div>', 'c', o => this.w(0, .3, o).setY(2.75), S); this.needTag.show(false); }
     this.applyLevel();
   }
   applyLevel() { this.m.setLevel(this.level); }
+  batchSize() { const b = LV[this.lk].batch; return b ? b[this.level] : 4; }
+  // có người (người chơi hoặc nhân viên) đứng ở ô của máy
+  manned() { return this.zone.contains(P.pos) || this.S.staff.some(s => s.atZone === this.zone); }
   update(dt) {
     if (this.broken) {   // sự kiện "máy hỏng": ngừng sản xuất tới khi người chơi sửa
       this.m.bar.set(1); this.m.bar.fill.material.color.set('#ff3b30'); this.fullTag.show(false);
       this.group.rotation.z = Math.sin(time * 38) * .012; if (this.m.tick) this.m.tick(time + this.def.x, true); return;
     }
     const cap = this.out.cap, full = this.out.n + this.out.incoming >= cap;
-    if (!full) {
+    if (this.attend) {   // nạp mẻ
+      if (this.batch < this.batchSize() && this.manned()) { this.loadT += dt; if (this.loadT >= .5) { this.batch = this.batchSize(); this.loadT = 0; pulse(this.m.g, .06, .2); if (P.pos.distanceToSquared(this.group.position) < 40) Sfx.play('drop', .8); } }
+      else this.loadT = 0;
+    }
+    const starved = this.attend && this.batch <= 0;
+    if (this.needTag) this.needTag.show(starved && !full);
+    if (!full && !starved) {
       this.p += dt / LV[this.lk].iv[this.level] * (P.boost.turbo > 0 ? 2 : 1);
       if (this.p >= 1) {
-        this.p = 0; const it = getItem(this.item); scene.add(it); this.w(0, .45, it.position).setY(1.05);
+        this.p = 0; if (this.attend) this.batch--; const it = getItem(this.item); scene.add(it); this.w(0, .45, it.position).setY(1.05);
         launch(it, this.out, { dur: .3, arc: .35, spin: 0 });
         if (P.pos.distanceToSquared(this.group.position) < 40) Sfx.play('pop', .7);
       }
     }
-    this.m.bar.set(full ? 1 : this.p); this.m.bar.fill.material.color.set(full ? '#ff9f1a' : '#4cd964');
+    this.m.bar.set(full ? 1 : starved ? this.loadT / .5 : this.p); this.m.bar.fill.material.color.set(full ? '#ff9f1a' : starved ? '#4c9bff' : '#4cd964');
     this.fullTag.show(full);
     if (this.m.tick) this.m.tick(time + this.def.x, full);   // hiệu ứng riêng của model (vd: lửa trong lò)
   }
@@ -74,10 +86,13 @@ export class Converter extends Ent {
     S.sources.push({ stack: this.out, zone: this.outZone, ent: this, type: this.output });
     this.proc = false; this.p = 0; this.applyLevel();
     this.fullTag = new Label('<div class="tag">ĐẦY</div>', 'c', o => this.w(0, 0, o).setY(2.2), S); this.fullTag.show(false);
+    initAttend(this, st);
   }
   applyLevel() { this.m.setLevel(this.level); }
+  hasWork() { return (this.inp.n > 0 || this.proc) && this.out.n + this.out.incoming < this.out.cap; }
   update(dt) {
     const iv = LV[this.lk].iv[this.level] / (P.boost.turbo > 0 ? 2 : 1), pb = this.m.proc;
+    if (!attended(this)) { this.m.bar.set(this.proc ? this.p : 0); this.fullTag.show(this.out.n >= this.out.cap); if (this.m.tick) this.m.tick(time, false); return; }
     if (!this.proc) {
       if (this.inp.n > 0 && this.out.n + this.out.incoming < this.out.cap) {
         const m = this.inp.pop(); launch(m, { pos: o => this.w(0, .12, o).setY(.92) }, { dur: .18, arc: .25, done: releaseItem });
@@ -96,6 +111,20 @@ export class Converter extends Ent {
     this.fullTag.show(this.out.n >= this.out.cap);
     if (this.m.tick) this.m.tick(time, this.proc);   // hiệu ứng riêng của model (vd: lưỡi cưa quay khi đang chạy)
   }
+}
+/* Máy chế biến / bàn lắp ráp có station.attend: chỉ chạy khi có người đứng ở Ô LÀM VIỆC (màu xanh, phía trước máy).
+   Nhân viên tự tới đứng máy khi máy có việc (store.findTask). */
+function initAttend(e, st) {
+  e.attend = !!st.attend; e.op = null;
+  if (!e.attend) return;
+  e.workZone = e.addZone('work', 0, st.workZ ?? 1.1, 1.0, .8, { deco: 'work' });
+  e.needTag = new Label('<div class="tag need">🙋 CẦN NGƯỜI ĐỨNG MÁY</div>', 'c', o => e.w(0, 0, o).setY(2.6), e.S); e.needTag.show(false);
+}
+function attended(e) {
+  if (!e.attend) return true;
+  const ok = e.workZone.contains(P.pos) || (e.op && e.op.state === 'operate' && e.op.task && e.op.task.ent === e);
+  e.needTag.show(!ok && e.hasWork());
+  return ok;
 }
 // Lắp ráp: nhận NHIỀU loại nguyên liệu theo công thức (recipe: { ván: 2, chân: 1 }) -> 1 sản phẩm
 export class Assembler extends Ent {
@@ -118,11 +147,14 @@ export class Assembler extends Ent {
     this.fullTag = new Label('<div class="tag">ĐẦY</div>', 'c', o => this.w(this.m.outX, 0, o).setY(2.2), S); this.fullTag.show(false);
     // công thức nổi phía trên bàn: món nào còn thiếu thì mờ đi
     this.recLbl = new Label('', 'c', o => this.w(0, 0, o).setY(2.35), S);
+    initAttend(this, st);
   }
+  hasWork() { return (this.ready() || this.proc) && this.out.n + this.out.incoming < this.out.cap; }
   applyLevel() { this.m.setLevel(this.level); }
   ready() { for (const t in this.recipe) if (this.ins[t].n < this.recipe[t]) return false; return true; }
   update(dt) {
     const iv = LV[this.lk].iv[this.level] / (P.boost.turbo > 0 ? 2 : 1), pb = this.m.proc;
+    if (!attended(this)) { this.m.bar.set(this.proc ? this.p : 0); this.fullTag.show(this.out.n >= this.out.cap); return; }
     if (!this.proc) {
       if (this.ready() && this.out.n + this.out.incoming < this.out.cap) {
         for (const t in this.recipe) for (let i = 0; i < this.recipe[t]; i++) {
@@ -383,7 +415,7 @@ export class Table extends Ent {
   update() { this.tag.show(this.trash.n > 0); if (this.trash.n === 0) this.reserved = false; }
 }
 export class TrashCan extends Ent {
-  constructor(S, d) { super(S, d); this.m = buildTrashCan(); this.group.add(this.m.g); this.addObstacle(0, 0, .8, .8); this.zone = this.addZone('trash', 0, 0, 1.8, 1.8, { deco: 'drop' }); S.trashCan = this; }
+  constructor(S, d) { super(S, d); this.m = buildTrashCan(); this.group.add(this.m.g); this.addObstacle(0, 0, .8, .8); this.zone = this.addZone('trash', 0, 0, 1.8, 1.8, { deco: 'drop' }); S.trashCans.push(this); if (!S.trashCan) S.trashCan = this; }
   dump(m) {
     launch(m, { pos: o => o.set(this.def.x, 1.0, this.def.z) }, { dur: .24, arc: .7, done: mm => { releaseItem(mm); this.bounce(); } });
   }

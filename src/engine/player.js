@@ -75,7 +75,7 @@ export function playerInteract(dt) {
         break;
       }
       case 'trash': {
-        if (st.n > 0 && P.xferT <= 0) { const m = st.pop(); const t = m.userData.type; store.trashCan.dump(m); P.xferT = .05; if (t === 'trash') emit('clean', { n: 1 }); }
+        if (st.n > 0 && P.xferT <= 0) { const m = st.pop(); const t = m.userData.type; (z.owner || store.trashCan).dump(m); P.xferT = .05; if (t === 'trash') emit('clean', { n: 1 }); }
         break;
       }
       case 'money': {
