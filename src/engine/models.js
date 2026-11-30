@@ -5,6 +5,7 @@ import { OUTFITS } from './data.js';
 import { Producer } from './entities.js';
 import { tick } from './game.js';
 import { buildItem } from './stack.js';
+import { mergeStatic } from './optimize.js';
 /* =====================================================================
    MODELS
    ===================================================================== */
@@ -28,7 +29,7 @@ export function addLedge(g) { const ledge = rbox(1.3, .1, .56, .03, '#b8c4ca', {
    tiers(g, [f1, f2, f3]): f_l(group) dựng thêm chi tiết của cấp l (cộng dồn: cấp 3 có cả chi tiết cấp 1, 2).
    Trả về hàm set(l) để bật/tắt. Dùng trong setLevel của model để nâng cấp THAY ĐỔI HÌNH DÁNG chứ không chỉ màu. */
 export function tiers(g, builders) {
-  const groups = [null, ...builders].map(b => { if (!b) return null; const t = new THREE.Group(); b(t); t.visible = false; g.add(t); return t; });
+  const groups = [null, ...builders].map(b => { if (!b) return null; const t = new THREE.Group(); b(t); mergeStatic(t); t.visible = false; g.add(t); return t; });
   return l => groups.forEach((t, i) => { if (t) t.visible = i <= l; });
 }
 const GOLD = { m: .7, r: .25 }, CHROME = { m: .8, r: .2 };
@@ -99,6 +100,54 @@ export function buildAssembly(o = {}) {
   ]);
   const bar = progressBar(g, 1.85, 1.2);
   return { g, base: top, proc, bar, slots, procX, outX, W, setLevel(l) { top.material.color.set(lc[l]); tier(l); } };
+}
+// Bảng đơn đặt tiệc: bảng ghim đơn trên 2 cột + pallet phía trước để xếp hàng giao
+export function buildOrderBoard(trim, n) {
+  const g = new THREE.Group(), cols = ['#a1785a', '#8d6e63', '#607d8b', '#5d4037'];
+  for (const x of [-1.0, 1.0]) g.add(at(box(.09, 2.1, .09, '#5d4037'), x, 1.05, -.45));
+  const board = rbox(2.1, 1.1, .08, .03, mat(cols[0])); board.material = board.material.clone(); at(board, 0, 1.55, -.45); g.add(board);
+  g.add(at(box(1.9, .9, .02, '#f5e6c8'), 0, 1.55, -.4));
+  const notes = ['#ffffff', '#fff59d', '#b3e5fc', '#ffccbc', '#c8e6c9'];
+  for (let i = 0; i < 6; i++) { const p = box(.34, .26, .015, notes[i % 5]); at(p, -.62 + (i % 3) * .62, 1.75 - Math.floor(i / 3) * .4, -.385); p.rotation.z = (i % 2 ? .08 : -.06); g.add(p); g.add(at(sph(.03, '#e53935', 6, 4), -.62 + (i % 3) * .62, 1.86 - Math.floor(i / 3) * .4, -.37)); }
+  const sign = mesh(PLANE, new THREE.MeshStandardMaterial({ map: textTex('ĐƠN ĐẶT TIỆC', 320, 72, trim, '#ffffff', 40) }), false); sign.scale.set(1.5, .34, 1); at(sign, 0, 2.27, -.4); g.add(sign);
+  for (const z of [-.1, .35, .8]) g.add(at(box(1.7, .06, .3, '#c49a6c'), 0, .2, z));   // pallet gỗ
+  for (const x of [-.7, 0, .7]) g.add(at(box(.14, .17, 1.2, '#a1785a'), x, .085, .35));
+  const slots = []; for (let i = 0; i < n; i++) slots.push({ x: i % 2 ? .38 : -.38, z: Math.floor(i / 2) ? .62 : .1 });
+  const tier = tiers(g, [
+    t => { t.add(at(cyl(.02, .02, .5, '#455a64', 6), .85, 2.35, -.3)); t.add(at(cyl(.15, .07, .14, '#ffb300', 12), .85, 2.1, -.15)); t.add(at(sph(.06, '#fff8e1', 8, 6, { e: '#ffe082', ei: 1 }), .85, 2.02, -.15)); },
+    t => { for (let i = 0; i < 3; i++) t.add(at(rbox(.42, .3, .42, .03, '#d9a766'), 1.35, .15 + i * .31, -.1 + (i % 2) * .05)); },
+    t => { t.add(at(box(2.2, .06, .1, '#d4af37', GOLD), 0, 2.13, -.45)); t.add(at(box(2.2, .06, .1, '#d4af37', GOLD), 0, .97, -.45)); },
+  ]);
+  return { g, slots, setLevel(l) { board.material.color.set(cols[l]); tier(l); } };
+}
+/* Phòng ban (Phòng Tập & Thay Đồ / Phòng Nhân Sự): tường thấp có cửa ở phía +z, biển tên, đồ đạc bên trong.
+   Trả về g + walls: [[cx, cz, w, d], ...] (toạ độ cục bộ) để làm vật cản. */
+export function buildRoom(kind, w, d, trim, title, rot = 0) {
+  const g = new THREE.Group(), H = 1.45, T = .12, DW = 1.35, walls = [], wm = mat('#f7f1e6'), tm = mat(trim);
+  const seg = (x0, x1, z0, z1) => { const cw = x1 - x0, cd = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2; g.add(at(box(cw, H, cd, wm), cx, H / 2, cz)); g.add(at(box(cw + .02, .08, cd + .02, tm), cx, H + .04, cz)); walls.push([cx, cz, cw, cd]); };
+  seg(-w / 2, w / 2, -d / 2, -d / 2 + T); seg(-w / 2, -w / 2 + T, -d / 2 + T, d / 2); seg(w / 2 - T, w / 2, -d / 2 + T, d / 2);
+  seg(-w / 2 + T, -DW / 2, d / 2 - T, d / 2); seg(DW / 2, w / 2 - T, d / 2 - T, d / 2);
+  const rug = mesh(PLANE, mat(kind === 'padP' ? '#b0bec5' : '#ffe0b2'), false); rug.rotation.x = -PI / 2; rug.scale.set(w - T * 2, d - T * 2, 1); at(rug, 0, .025, 0); g.add(rug);
+  // biển tên luôn quay về phía camera (hướng +z của thế giới) dù phòng xoay hướng nào
+  const sg = new THREE.Group(), sw = Math.min(Math.max(w, d), 2.6);
+  const sign = mesh(PLANE, new THREE.MeshStandardMaterial({ map: textTex(title, 448, 72, trim, '#ffffff', 34) }), false); sign.scale.set(sw, .42, 1); at(sign, 0, 0, .03); sg.add(sign);
+  sg.add(at(box(sw + .1, .52, .05, '#455a64'), 0, 0, 0)); for (const x of [-sw / 2 + .1, sw / 2 - .1]) sg.add(at(box(.05, .5, .05, '#455a64'), x, -.45, 0));
+  sg.rotation.y = -rot; at(sg, 0, H + .72, 0); g.add(sg);
+  const bx = -w / 2 + T, ex = w / 2 - T, bz = -d / 2 + T;
+  if (kind === 'padP') {
+    for (let i = 0; i < 3; i++) { const x = bx + .3 + i * .46; g.add(at(box(.42, 1.15, .34, ['#5c6bc0', '#26a69a', '#ef5350'][i]), x, .575, bz + .18)); g.add(at(box(.3, .02, .01, '#263238'), x, .95, bz + .355)); g.add(at(box(.3, .02, .01, '#263238'), x, .9, bz + .355)); g.add(at(box(.04, .12, .02, '#cfd8dc'), x + .14, .6, bz + .36)); }
+    g.add(at(box(.04, .85, .7, '#b3e5fc', { r: .1, m: .4 }), bx + .03, .95, .1));   // gương
+    g.add(at(rbox(.36, .08, 1.0, .02, '#8d6e63'), ex - .25, .38, .2)); for (const z of [-.2, .6]) g.add(at(box(.3, .34, .06, '#5d4037'), ex - .25, .17, z));   // ghế dài
+    for (const z of [-.45, -.2]) { const db = new THREE.Group(); db.add(at(cyl(.025, .025, .34, '#90a4ae', 6), 0, 0, 0)); db.children[0].rotation.z = PI / 2; db.add(at(cyl(.08, .08, .07, '#37474f', 10), -.17, 0, 0)); db.children[1].rotation.z = PI / 2; db.add(at(cyl(.08, .08, .07, '#37474f', 10), .17, 0, 0)); db.children[2].rotation.z = PI / 2; at(db, ex - .3, .1, z); g.add(db); }
+  } else {
+    g.add(at(box(1.0, .06, .55, '#8d6e63'), bx + .6, .74, bz + .35)); for (const x of [bx + .15, bx + 1.05]) for (const z of [bz + .12, bz + .58]) g.add(at(box(.05, .72, .05, '#5d4037'), x, .36, z));   // bàn
+    g.add(at(box(.46, .3, .03, '#263238'), bx + .6, 1.0, bz + .2)); g.add(at(box(.4, .24, .01, '#4dd0e1', { e: '#4dd0e1', ei: .5 }), bx + .6, 1.0, bz + .22)); g.add(at(box(.06, .12, .06, '#455a64'), bx + .6, .82, bz + .2));
+    g.add(at(rbox(.42, .08, .42, .03, '#37474f'), bx + .6, .46, bz + .85)); g.add(at(rbox(.42, .45, .07, .03, '#37474f'), bx + .6, .7, bz + 1.04)); g.add(at(cyl(.04, .04, .4, '#78909c', 6), bx + .6, .22, bz + .85));   // ghế
+    g.add(at(box(.45, 1.0, .4, '#90a4ae'), ex - .3, .5, bz + .24)); for (const y of [.25, .55, .85]) g.add(at(box(.2, .03, .01, '#455a64'), ex - .3, y, bz + .445));   // tủ hồ sơ
+    g.add(at(box(.9, .55, .03, '#a1785a'), (bx + ex) / 2 + .35, 1.15, bz + .02)); for (let i = 0; i < 4; i++) g.add(at(box(.18, .14, .01, ['#fff59d', '#ffffff', '#b3e5fc', '#ffccbc'][i]), (bx + ex) / 2 + .1 + (i % 2) * .4, 1.24 - Math.floor(i / 2) * .2, bz + .04));
+  }
+  mergeStatic(g);
+  return { g, walls };
 }
 // Bục trưng bày (phòng trưng bày): đế tròn + biển tên món
 export function buildPodium(trim, name) {
@@ -194,6 +243,7 @@ function buildTableTier(t, vip) {
     for (const x of [-.18, .18]) for (const z of [-.18, .18]) c.add(at(box(.05, .42, .05, '#3e2723'), x, .21, z));
     if (t >= 3) c.add(at(box(.09, .04, .52, '#d4af37', GOLD), .22 * s, .46 + backH, 0));
   }
+  mergeStatic(g);
   return { g };
 }
 export function buildTrashCan() {
@@ -233,11 +283,12 @@ export function buildVan() {
   for (const x of [-.8, .8]) for (const z of [-1.05, 1.05]) { const wh = cyl(.34, .34, .26, '#222222', 14); wh.rotation.z = PI / 2; at(wh, x, .34, z); g.add(wh); w.push(wh); }
   return { g, wheels: w };
 }
+const FOLIAGE = {};
 export function buildTree(r, s = 1) {
   const g = new THREE.Group();
   g.add(at(cyl(.12 * s, .16 * s, 1.1 * s, '#8d5a3b', 7), 0, .55 * s, 0));
   const c = pick(['#5fbf4f', '#4caf50', '#6cc35a', '#3e9f45']);
-  const m = new THREE.MeshStandardMaterial({ color: c, roughness: .85, flatShading: true });
+  const m = FOLIAGE[c] || (FOLIAGE[c] = new THREE.MeshStandardMaterial({ color: c, roughness: .85, flatShading: true }));   // dùng chung vật liệu -> gộp được
   for (let i = 0; i < 3; i++) { const b = mesh(new THREE.IcosahedronGeometry((.75 - i * .15) * s, 0), m); at(b, (r() - .5) * .3, (1.3 + i * .55) * s, (r() - .5) * .3); b.rotation.set(r() * 3, r() * 3, 0); g.add(b); }
   return g;
 }

@@ -120,10 +120,26 @@ Quy ước code: mỗi file là một ES module, `import` rõ ràng những gì 
 - **Khách tới theo năng suất cửa hàng (cầu theo cung)** – `Consumer.spawnInterval()` + `Store.supplyRates()`.
   Engine tính số món/giây mỗi quầy bán được từ năng suất cả chuỗi (lò, máy chế biến, bàn lắp ráp – bị giới hạn bởi nguyên liệu
   đầu vào), chia cho số món trung bình một khách mua, rồi gọi khách đủ để mua hết (`BAL.demand.util` = 1.1, mỗi ghế ăn +1.5%).
-  Nâng cấp lò, thêm máy, thêm bàn ⇒ khách đông lên tương ứng, hàng không bị ế. Thêm hai van an toàn:
+  Nâng cấp lò, thêm máy, thêm bàn ⇒ khách đông lên tương ứng, hàng không bị ế. Khách gọi nhiều món thì **chia số món theo năng suất
+  từng món** (tiệm nhiều lò mà ít máy nước ⇒ khách gọi nhiều pizza, ít nước). Thêm hai van an toàn:
   - hàng chờ đã kín mà quầy còn ứ hàng ⇒ khách tới sau **mua sỉ** (tối đa ×`bulkMax` = 2.5);
   - khách đầu hàng chờ quá `stall` = 5 giây cho món đang hết ⇒ trả tiền phần đã nhận rồi đi (😕), không chặn cả hàng.
   **Theme mới không cần làm gì thêm** – chỉ cần khai báo đúng `lv.iv` (thời gian làm 1 món) cho máy; cân bằng nhịp khách nằm ở `BAL.demand`.
+- **Đích đến & hành trình qua các theme** (`src/journey.js`): bước cuối `finish` là ô **🏆 Chinh phục** (đủ mọi giai đoạn, sao `starReq`,
+  nhân viên `staffReq`). Chinh phục xong hiện màn hình tổng kết (thời gian chơi, món đã bán, doanh thu, sao) và nút **Chơi tiếp** theme sau.
+  Thứ tự theme = thứ tự trong `config.js`; theme sau bị khóa 🔒 tới khi chinh phục theme trước (theme đã có tiến trình thì vẫn mở).
+- **Phòng ban** (entity `padP` / `padHR` có `room: { w, d }`): phòng có tường, cửa (phía +z cục bộ, xoay bằng `rot`), biển tên, đồ đạc
+  (tủ đồ, gương, tạ / bàn làm việc, tủ hồ sơ). Bước vào phòng là mở menu nâng cấp, ra khỏi phòng tự đóng. Không có `room` thì là ô tròn như cũ.
+- **Ngoại hình theo cấp**: người chơi đổi giày theo Tốc độ, đeo balo (3 cỡ) theo Sức chứa, đồng phục theo Lợi nhuận
+  (`outfits.playerTiers[0..3]`, có thể có `badge`, `hat: 'chef2'` mũ bếp trưởng cao); nhân viên đổi đồng phục theo Tốc độ + Sức chứa
+  nhân viên (`outfits.staffTiers[0..3]`). Nâng cấp đổi bậc thì có hiệu ứng và thông báo.
+- **Giới hạn 60 khung hình/giây** (`game.js`) – màn hình 90/120/144Hz không vẽ gấp đôi, đỡ nóng máy.
+- **Bảng đơn đặt tiệc** (`k: 'orderboard'`, role `orders`): định kỳ có một đơn lớn nhiều món, có hạn giờ (cỡ đơn theo năng suất hiện tại,
+  tối đa `lv.max` theo cấp). Người chơi / nhân viên xếp hàng lên pallet (nhân viên ưu tiên đơn tiệc); đủ đơn trả ×`lv.bonus` giá bán
+  + danh tiếng, hết hạn chỉ nhận 60% phần đã giao. Entity cần `acc` (món nhận) và `money`. Nhiệm vụ loại `order` (n).
+- **Món đặc biệt** (`BAL.special`): cứ 3 phút đổi một món bán giá ×1.5, khách gọi món đó nhiều hơn (chip cam trên HUD).
+- **Chơi tiếp sau khi hoàn thành** (cửa hàng theo giai đoạn): sự kiện, vật phẩm bổ trợ, đơn tiệc vẫn chạy; nhiệm vụ chuyển thành chuỗi
+  **danh hiệu** vô tận (mục tiêu tăng dần), mỗi danh hiệu +`BAL.titleStep` (5%) thu nhập vĩnh viễn.
 - **Nâng cấp đổi hình dáng.** Mỗi cấp của máy/quầy thêm chi tiết mới chứ không chỉ đổi màu (`tiers()` trong `models.js`):
   máy tủ có đèn hộp → nắp inox + dải LED → vương miện vàng; quầy bán có kính chắn + bảng menu → mặt đá + đèn thả → bảng
   menu LED + viền vàng; lò pizza (theme) đi từ lò gạch → lò vòm → vòm khảm gạch men → vòm đồng viền vàng.
@@ -229,11 +245,16 @@ Tường và sàn dựng theo phần mặt bằng **đang mở** (base + các kh
     { name: 'Tiệm Pizza', icon: '🍕', star: 1, cost: 500, areas: ['wingR'], text: 'mô tả khi lên giai đoạn', at: [x, z], look: { ... } },
   ],
   plan: ['t1', 'padP', 'lv:oven1', 'cash:counter', 'stage', 'soda', 'lv:oven1', …, 'finish'],
+  stageCost: [.8, .7, 1.5, 1.8, 3.0],             // hệ số giá mọi thứ mua ở từng giai đoạn (theo thu nhập lúc đó)
   ents: [ …, { id: 'wingR', k: 'area', rect: [5, -8, 10, 7] }, … ],   // khu mở rộng không cần cost: giai đoạn mở nó
 }
 ```
 - `plan`: `'id'` mở entity · `'lv:id'` nâng 1 cấp (viết nhiều lần = nhiều cấp) · `'cash:id'` thuê thu ngân · `'stage'` lên giai đoạn kế ·
   `'finish'` hoàn thành. Số bước `'stage'` = số giai đoạn − 1.
+- Cân bằng nhịp chơi: giá mọi bước (mở khóa, nâng cấp máy, thu ngân, hoàn thành) nhân `stageCost[giai đoạn]`, riêng ô lên giai đoạn
+  dùng `cost` của giai đoạn. Theme pizza được chỉnh bằng bot tự chơi: ~70 phút trọn ván, mỗi giai đoạn 9–17 phút, mỗi bước chờ
+  ~0,5–3 phút, ô lên giai đoạn ~3–7 phút. Ô mua đầu tiên sau mỗi lần lên giai đoạn nên rẻ (lúc đó vừa tiêu hết tiền); món tăng thu nhập
+  (lò thứ 2…) nên rẻ hơn các ô hiện cùng lúc để người chơi mua trước.
 - `look` (mọi trường đều tuỳ chọn, giai đoạn sau ghi đè): `floor: [c1, c2]`, `floorStyle: 'tile' | 'wood' | 'marble' | 'check'`,
   `wall`, `trim`, `wainscot` (ốp chân tường), `wallH`, `sign`, `signStyle: 'plain' | 'board' | 'neon' | 'grand'`, `signColor`, `neon`,
   `windows: 0 | 1 | 2`, `awning` (màu mái hiên), `lights` (đèn tường), `plants` (số chậu cây), `bigPlants`, `planters`, `lamps`,
@@ -284,6 +305,17 @@ Tường và sàn dựng theo phần mặt bằng **đang mở** (base + các kh
 Thêm `icon`, `text` và `r` (thưởng).
 
 ---
+
+## Hiệu năng (điện thoại)
+
+`optimize.js` giảm số lần vẽ mà hình ảnh giữ nguyên từng tam giác:
+- `mergeStatic(group, cell)`: gộp các khối tĩnh cùng vật liệu (cảnh bên ngoài, vỏ cửa hàng, bàn ăn, chi tiết theo cấp của máy) theo ô lưới
+  để vẫn cắt bỏ được phần ngoài khung nhìn; `freeze` để không tính lại ma trận vật đứng yên.
+- `compactGroups`: món nhiều vật liệu (vd hộp: 5 mặt giấy + 1 mặt in) gom các mặt cùng vật liệu → vẽ ít lần hơn.
+- Nhân vật: mỗi phần cử động cùng nhau (chân+giày, thân+tạp dề, đầu+mắt+mũ) là một mesh tô màu theo đỉnh → ~10 lần vẽ/người thay vì ~17.
+- Nhãn HTML chỉ ghi lại style khi vị trí đổi; vỏ cửa hàng dựng lại thì giải phóng geometry/texture cũ.
+Kết quả ở giai đoạn cuối của pizza: số lần vẽ mỗi khung giảm ~45% (≈1.700 → ≈950), không đổi đồ hoạ, độ mượt hay logic.
+Theme tự viết model nên dùng vật liệu từ `mat()` (dùng chung) để được gộp; vật liệu `clone()` riêng (vd đổi màu theo cấp) không gộp.
 
 ## Debug
 Trong Console:

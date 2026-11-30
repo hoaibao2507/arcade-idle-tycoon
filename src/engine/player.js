@@ -97,6 +97,6 @@ export function playerInteract(dt) {
   // upgrade panel opens when standing on a pad without input
   const idle = !inputActive() && Math.hypot(P.vel.x, P.vel.z) < .6;
   if (onPad !== padDismissed) clearPadDismissed();
-  if (onPad && idle && panelPad !== onPad && padDismissed !== onPad) openPanel(onPad);
+  if (onPad && (idle || onPad.room) && panelPad !== onPad && padDismissed !== onPad) openPanel(onPad);   // phòng ban: bước vào là mở
   if (!onPad && panelPad) closePanel();
 }

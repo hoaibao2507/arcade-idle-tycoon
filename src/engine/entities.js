@@ -3,11 +3,11 @@ import { animHuman, buildHuman, dress } from './characters.js';
 import { $, at, clamp, cyl, easeOutBack, fmt, mat, mesh, PI, pick, PLANE, rand, randi, scene, Sfx, T, textTex, time, V } from './core.js';
 import { BAL, ITEM, LV, lvKind, profitMul, repMul, stationOf, STATIONS } from './data.js';
 import { floatText, Label } from './labels.js';
-import { buildBooth, buildCounter, buildPodium, buildTable, buildTrashCan, makeStationModel } from './models.js';
+import { buildBooth, buildCounter, buildOrderBoard, buildPodium, buildRoom, buildTable, buildTrashCan, makeStationModel } from './models.js';
 import { P } from './player.js';
-import { getItem, launch, pulse, releaseItem, Stack, tween } from './stack.js';
+import { confetti, getItem, launch, pulse, releaseItem, Stack, tween } from './stack.js';
 import { Customer, Shopper, Vehicle } from './clients.js';
-import { emit } from './systems.js';
+import { emit, toast } from './systems.js';
 import { addRep } from './meta.js';
 import { onClientPaid } from './events.js';
 import { Cashier } from './workers.js';
@@ -204,10 +204,16 @@ export class Consumer extends Ent {
   makeOrder(types) {
     const p = this.S.progress(), need = {}, main = this.def.acc[0], all = this.def.vip || this.def.orderAll || stationOf(this.def).orderAll;
     if (all) { for (const t of types) need[t] = t === main ? randi(1, 2) : 1; }
-    else if (this.kind === 'car') { for (const t of types) need[t] = t === main ? randi(1, 2 + Math.floor(p * 2)) : randi(1, 2); }
     else if (this.kind === 'bike') { need[types[0]] = randi(2, 3 + Math.floor(p * 3)); }
     else if (types.length === 1) need[types[0]] = randi(1, 2 + Math.floor(p * 2.6));
-    else for (const t of types) if (Math.random() < .7) need[t] = randi(1, 2);
+    else {
+      // tổng số món như cũ, nhưng chia theo NĂNG SUẤT từng món: tiệm làm nhiều pizza mà ít nước thì khách gọi nhiều pizza hơn
+      let n = 0;
+      if (this.kind === 'car') { n = randi(1, 2 + Math.floor(p * 2)); for (let i = 1; i < types.length; i++) n += randi(1, 2); }
+      else { for (let i = 0; i < types.length; i++) if (Math.random() < .7) n += randi(1, 2); }
+      const sp = this.S.special, w = types.map(t => (this.S.typeSupply(t) + .02) * (sp && sp.type === t ? BAL.special.weight : 1)), W = w.reduce((a, b) => a + b, 0);
+      for (let i = 0; i < n; i++) { let r = Math.random() * W, k = 0; while (r > w[k] && k < w.length - 1) r -= w[k++]; need[types[k]] = (need[types[k]] || 0) + 1; }
+    }
     if (!Object.keys(need).length) need[types[0]] = 1;
     if (this.bulk > 1) for (const t in need) need[t] = Math.max(1, Math.round(need[t] * this.bulk));   // quầy ứ hàng -> khách mua sỉ
     return need;
@@ -265,15 +271,15 @@ export class Consumer extends Ent {
   }
   pay(c) {
     let items = 0, value = 0;
-    for (const t in c.order) { items += c.order[t]; value += c.order[t] * ITEM[t].price; }
-    value = Math.max(1, Math.round(value * this.S.mult * profitMul(this.S.st.upg.profit) * (this.def.mult || 1) * (c.dine && c.seat ? 1.5 : 1) * (P.boost.profit > 0 ? 2 : 1) * repMul(this.S.star()) * (c.critic ? 3 : 1)));
+    for (const t in c.order) { items += c.order[t]; value += c.order[t] * this.S.priceOf(t); }   // món đặc biệt bán giá cao hơn
+    value = Math.max(1, Math.round(value * this.S.mult * profitMul(this.S.st.upg.profit) * (this.def.mult || 1) * (c.dine && c.seat ? 1.5 : 1) * (P.boost.profit > 0 ? 2 : 1) * repMul(this.S.star()) * this.S.titleMul() * (c.critic ? 3 : 1)));
     const n = clamp(Math.ceil(value / (6 * this.S.mult)), 1, 6), each = Math.floor(value / n);
     const from = c.payPos(V());
     for (let i = 0; i < n; i++) this.money.add(i === n - 1 ? value - each * (n - 1) : each, from, i * .06);
     this.S.st.sold += items; emit('sell', { n: items }); emit('earn', { n: value });
     if (P.pos.distanceToSquared(this.group.position) < 80) Sfx.play('pay');
     // khách hài lòng (phục vụ nhanh) -> tăng danh tiếng cửa hàng
-    const happy = c.wait < 9, ok = c.wait < 18, e = happy ? '😍' : ok ? '🙂' : '😤';
+    const happy = c.wait < BAL.rep.happyWait, ok = c.wait < BAL.rep.okWait, e = happy ? '😍' : ok ? '🙂' : '😤';
     floatText(e, from.clone().setY(2.3), 'e');
     const xp = (happy ? BAL.rep.happy : ok ? BAL.rep.ok : 0) * (this.def.vip ? 2 : 1);
     if (xp && addRep(xp)) floatText(`+${xp}⭐`, from.clone().setY(1.7), 'y');
@@ -383,18 +389,75 @@ export class TrashCan extends Ent {
   }
   bounce() { if (this.b) return; this.b = true; tween(.28, k => { this.m.lid.rotation.x = -Math.sin(k * PI) * .9; }, () => { this.b = false; }); Sfx.play('trash'); }
 }
+/* ---------------------------------------------------------------------
+   BẢNG ĐƠN ĐẶT TIỆC: định kỳ có đơn lớn (nhiều món, có hạn giờ). Người chơi / nhân viên
+   xếp hàng lên pallet; đủ đơn thì được trả ×bonus giá bán, hết hạn chỉ nhận 60% phần đã giao.
+   entity: { k: 'orderboard', acc: [món nhận], money: [x, z] }
+   --------------------------------------------------------------------- */
+export class OrderBoard extends Ent {
+  constructor(S, d) {
+    super(S, d); this.isOrderBoard = true;
+    this.m = buildOrderBoard(S.def.trim, d.acc.length); this.group.add(this.m.g); this.addObstacle(0, .05, 2.2, 1.3);
+    this.stocks = {}; this.order = null; this.wait = 25;
+    d.acc.forEach((t, i) => { const sp = this.m.slots[i]; this.stocks[t] = new Stack(this.group, { type: t, pos: V(sp.x, .24, sp.z), cap: () => (this.order && this.order.need[t]) || 0, grid: gridFor(t) }); });
+    this.zone = this.addZone('drop', 0, 1.35, 2.0, 1.0, { deco: 'drop' }); this.zone.sinkFor = t => this.stocks[t] && this.stocks[t].free() > 0 ? this.stocks[t] : null;
+    for (const t of d.acc) S.sinks.push({ stack: this.stocks[t], zone: this.zone, ent: this, type: t });
+    this.money = new MoneyPile(S, d.money[0], d.money[1]);
+    this.lbl = new Label('', 'c', o => this.w(0, -.4, o).setY(2.95), S);
+    this.applyLevel();
+  }
+  applyLevel() { this.m.setLevel(this.level); }
+  newOrder() {
+    const S = this.S, types = this.def.acc.filter(t => S.hasSource(t)); if (!types.length) { this.wait = 10; return; }
+    const L = LV[this.lk], dur = L.dur[this.level], { eff } = S.supplyRates(); let rate = 0;
+    const w = types.map(t => { const r = eff(t); rate += r; return r + .02; }), W = w.reduce((a, b) => a + b, 0);
+    // cỡ đơn theo năng suất hiện tại (~20% số món cả tiệm làm ra trong thời hạn), nhưng không quá sức bưng hàng của 1 cấp bảng (L.max)
+    const total = clamp(Math.round(rate * dur * .2 * L.size[this.level]), 6, L.max[this.level]), need = {};
+    for (let i = 0; i < total; i++) { let r = Math.random() * W, k = 0; while (r > w[k] && k < w.length - 1) r -= w[k++]; need[types[k]] = (need[types[k]] || 0) + 1; }
+    this.order = { need, t: dur }; pulse(this.group, .08, .3); Sfx.play('quest');
+    toast(`📋 Đơn đặt tiệc mới: ${Object.entries(need).map(([t, n]) => n + ITEM[t].icon).join(' ')} – giao trong ${dur}s`);
+  }
+  complete() { for (const t in this.order.need) if (this.stocks[t].n < this.order.need[t] || this.stocks[t].incoming) return false; return true; }
+  finishOrder(ok) {
+    const S = this.S, L = LV[this.lk]; let items = 0, value = 0;
+    for (const t in this.order.need) { const k = Math.min(this.stocks[t].n, this.order.need[t]); items += k; value += k * S.priceOf(t); }
+    value = Math.round(value * (ok ? L.bonus[this.level] : .6) * S.mult * profitMul(S.st.upg.profit) * repMul(S.star()) * S.titleMul() * (P.boost.profit > 0 ? 2 : 1));
+    for (const t in this.stocks) { const st = this.stocks[t]; let i = 0; while (st.n) { const m = st.pop(); launch(m, { pos: o => this.w(0, -3, o).setY(4) }, { dur: .6, arc: 1.5, delay: i++ * .03, done: releaseItem }); } }
+    if (value > 0) { const n = clamp(Math.ceil(value / (8 * S.mult)), 1, 10), each = Math.floor(value / n), from = this.w(0, .5, V()).setY(1.2); for (let i = 0; i < n; i++) this.money.add(i === n - 1 ? value - each * (n - 1) : each, from, i * .06); }
+    if (items) { S.st.sold += items; emit('sell', { n: items }); emit('earn', { n: value }); }
+    if (ok) {
+      S.st.orders = (S.st.orders || 0) + 1; emit('order', { n: 1 }); confetti(this.def.x, 2, this.def.z, 50); Sfx.play('pay');
+      if (addRep(BAL.rep.order)) floatText(`+${BAL.rep.order}⭐`, this.w(0, 0, V()).setY(2.4), 'y');
+      toast(`📋 Giao đơn tiệc thành công! +$${fmt(value)}`);
+    } else toast(value > 0 ? `⌛ Đơn tiệc hết hạn – chỉ nhận $${fmt(value)} cho phần đã giao` : '⌛ Đơn tiệc hết hạn');
+    this.order = null; this.wait = L.every[this.level];
+  }
+  update(dt) {
+    const o = this.order;
+    if (!o) { this.wait -= dt; if (this.wait <= 0) this.newOrder(); else this.lbl.set(`<div class="tag ord">📋 Đơn mới sau ${Math.ceil(this.wait)}s</div>`); return; }
+    o.t -= dt;
+    if (this.complete()) return this.finishOrder(true);
+    if (o.t <= 0) return this.finishOrder(false);
+    let s = ''; for (const t in o.need) { const have = Math.min(this.stocks[t].n, o.need[t]); s += `<span class="it ${have >= o.need[t] ? 'ok' : ''}">${ITEM[t].icon}<b>${have}/${o.need[t]}</b></span>`; }
+    this.lbl.set(`<div class="bub ord">${s}<span class="tm ${o.t < 20 ? 'hurry' : ''}">⏱${Math.ceil(o.t)}s</span></div>`);
+  }
+}
 export class Pad extends Ent {
   constructor(S, d) {
     super(S, d); this.kind = d.k; const col = d.k === 'padP' ? '#ffb400' : '#4c9bff';
-    const ring = new THREE.Mesh(PLANE, new THREE.MeshBasicMaterial({ map: T.ring, color: col, transparent: true, depthWrite: false })); ring.rotation.x = -PI / 2; ring.scale.setScalar(2.1); at(ring, 0, .04, 0); this.group.add(ring); this.ring = ring;
-    const disc = mesh(new THREE.CircleGeometry(.85, 32), new THREE.MeshStandardMaterial({ color: col, transparent: true, opacity: .35 }), false); disc.rotation.x = -PI / 2; at(disc, 0, .035, 0); this.group.add(disc);
+    // phòng ban: entity có room: { w, d } -> tường + cửa (phía +z cục bộ) + đồ đạc; đi vào trong phòng là mở menu
+    this.room = d.room || null; const R = this.room ? Math.min(this.room.w, this.room.d) - .7 : 2.1;
+    if (this.room) { const m = buildRoom(d.k, this.room.w, this.room.d, S.def.trim, (d.name || stationOf(d).name || '').toUpperCase(), this.rot); this.group.add(m.g); for (const [x, z, w, dd] of m.walls) this.addObstacle(x, z, w, dd); }
+    const ring = new THREE.Mesh(PLANE, new THREE.MeshBasicMaterial({ map: T.ring, color: col, transparent: true, depthWrite: false })); ring.rotation.x = -PI / 2; ring.scale.setScalar(R); at(ring, 0, .04, 0); this.group.add(ring); this.ring = ring;
+    const disc = mesh(new THREE.CircleGeometry(R * .4, 32), new THREE.MeshStandardMaterial({ color: col, transparent: true, opacity: .35 }), false); disc.rotation.x = -PI / 2; at(disc, 0, .035, 0); this.group.add(disc);
     this.icon = new THREE.Group(); at(this.icon, 0, 1.25, 0); this.group.add(this.icon);
     if (d.k === 'padP') {
       const a = new THREE.Group(); a.add(at(cyl(.12, .12, .5, '#ffcf3f', 12, { m: .5, r: .3 }), 0, -.1, 0)); a.add(at(mesh(new THREE.ConeGeometry(.3, .4, 16), mat('#ffcf3f', { m: .5, r: .3 })), 0, .35, 0)); this.icon.add(a);
     } else {
       const h = buildHuman(); dress(h, { skin: '#f3c7a5', shirt: '#2d8cf0', pants: '#2c3e50', hat: 'cap', hatColor: '#1e5fb4', apron: true }); h.root.scale.setScalar(.55); at(h.root, 0, -.6, 0); this.icon.add(h.root); this.mini = h;
     }
-    this.zone = this.addZone('pad', 0, 0, 1.9, 1.9, { pad: this });
+    this.zone = this.room ? this.addZone('pad', 0, 0, this.room.w - .45, this.room.d - .45, { pad: this }) : this.addZone('pad', 0, 0, 1.9, 1.9, { pad: this });
+    if (this.room) return;
     // chữ vẽ thẳng trên sàn, phía trước ô
     const txt = new THREE.Mesh(PLANE, new THREE.MeshBasicMaterial({ map: textTex(d.k === 'padP' ? 'NÂNG CẤP' : 'NHÂN SỰ', 256, 72, 'rgba(0,0,0,.5)', '#ffffff', 40), transparent: true, depthWrite: false }));
     txt.rotation.x = -PI / 2; txt.scale.set(1.6, .45, 1); at(txt, 0, .045, 1.3); this.group.add(txt);
@@ -413,6 +476,6 @@ export class AreaEnt extends Ent {
 }
 
 // role (khai báo trong STATIONS) -> lớp hành vi
-export const ROLE_CLASS = { producer: Producer, converter: Converter, assembler: Assembler, consumer: Consumer, table: Table, trash: TrashCan, pad: Pad, area: AreaEnt };
+export const ROLE_CLASS = { producer: Producer, converter: Converter, assembler: Assembler, consumer: Consumer, orders: OrderBoard, table: Table, trash: TrashCan, pad: Pad, area: AreaEnt };
 // một số model quầy có lớp hành vi riêng
 export const MODEL_CLASS = { showroom: Showroom };

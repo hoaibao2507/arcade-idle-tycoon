@@ -1,6 +1,7 @@
 import { THREE } from './three.js';
 import { clamp, damp, easeInOut, easeOutBack, mat, PI, pick, rand, scene, T, V } from './core.js';
 import { ITEM } from './data.js';
+import { compactGroups, mergeStatic } from './optimize.js';
 /* =====================================================================
    ITEMS + POOL
    ===================================================================== */
@@ -15,7 +16,9 @@ export function initItems() {
 // Mesh của item do theme (hoặc engine) cung cấp qua ITEM[t].build(). Gốc toạ độ ở ĐÁY item, cao ITEM[t].h.
 export function buildItem(t) {
   const def = ITEM[t]; if (!def || !def.build) throw new Error('Item chưa khai báo hoặc thiếu build(): ' + t);
-  const m = def.build(); m.userData.type = t; return m;
+  const m = def.build(); m.userData.type = t;
+  m.traverse(o => { if (o.isMesh) compactGroups(o); }); if (m.children.length) mergeStatic(m);   // vẽ ít lần hơn, hình ảnh y hệt
+  return m;
 }
 export const itemPool = {};
 export function getItem(t) { const p = itemPool[t] || (itemPool[t] = []); const m = p.pop() || buildItem(t); m.visible = true; m.scale.setScalar(1); m.rotation.set(0, 0, 0); m.userData.value = 0; return m; }

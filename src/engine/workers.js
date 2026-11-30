@@ -1,6 +1,6 @@
 import { getHuman, HAIRS, SKINS, Walker } from './characters.js';
 import { pick, rand, T, time } from './core.js';
-import { OUTFITS, staffCap, staffSpeed } from './data.js';
+import { OUTFITS, staffCap, staffLook, staffSpeed } from './data.js';
 import { save } from './save.js';
 import { confetti, launch, popIn, releaseItem, Stack, transfer } from './stack.js';
 import { bumpCash } from './systems.js';
@@ -11,7 +11,8 @@ import { bumpCash } from './systems.js';
 export class Staff {
   constructor(S, idx, anim) {
     this.S = S; this.idx = idx;
-    this.h = getHuman(Object.assign({ skin: pick(SKINS), hairColor: pick(HAIRS) }, OUTFITS.staff));
+    this.look = { skin: pick(SKINS), hairColor: pick(HAIRS) };
+    this.h = getHuman(Object.assign({}, this.look, staffLook(S.st.upg)));
     S.group.add(this.h.root); this.h.root.position.set(S.def.door + rand(-.6, .6), 0, 6.1);
     this.w = new Walker(S, this.h, 3.2); this.stack = new Stack(this.h.stack, { cap: () => staffCap(S.st.upg.scap), sway: true });
     this.state = 'idle'; this.task = null; this.t = 0; this.xfer = 0; this.think = .2;

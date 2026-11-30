@@ -6,11 +6,14 @@
    ===================================================================== */
 import { GAME_CONFIG } from './config.js';
 import { startGame } from './engine/game.js';
+import { currentGoalTheme, isUnlocked } from './journey.js';
 
 const ids = GAME_CONFIG.themes.map(t => t.id);
 const asked = new URLSearchParams(location.search).get('theme');
 const remembered = localStorage.getItem('arcade-idle-theme');
-const themeId = ids.includes(asked) ? asked : ids.includes(remembered) ? remembered : GAME_CONFIG.defaultTheme;
+// theme bị khóa (chưa chinh phục theme trước) thì không mở được: về theme đang là mục tiêu của hành trình
+const ok = id => ids.includes(id) && isUnlocked(id);
+const themeId = ok(asked) ? asked : ok(remembered) ? remembered : currentGoalTheme().id;
 localStorage.setItem('arcade-idle-theme', themeId);
 
 try {

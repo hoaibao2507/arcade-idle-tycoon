@@ -39,7 +39,8 @@ export const BAL = {
   boost: { dur: 30, life: 25, every: 75, first: 70 },
   offlineRate: .1, offlineCapMin: 120,
   // Danh tiếng: XP cần để đạt ★1..★5; mỗi sao +priceStep giá bán, khách đến nhanh hơn spawnStep
-  rep: { stars: [40, 150, 380, 800, 1500], priceStep: .06, spawnStep: .04, reward: 60, quest: 3, happy: 2, ok: 1 },
+  // happyWait/okWait: khách chờ dưới bấy nhiêu giây thì 😍 (+happy XP) / 🙂 (+ok XP) – hàng chờ luôn có người vì khách tới theo năng suất
+  rep: { stars: [30, 120, 320, 700, 1300], priceStep: .06, spawnStep: .04, reward: 60, quest: 3, happy: 2, ok: 1, happyWait: 15, okWait: 35, order: 6 },
   // Sự kiện ngẫu nhiên: lần đầu sau `first` giây, sau đó mỗi `every` giây (ngẫu nhiên trong khoảng)
   event: { first: 120, every: [160, 260], minUnlocked: 2 },
   // CẦU THEO CUNG: khách đến nhanh dần theo năng suất máy móc (món/giây quầy có thể bán) và số bàn ăn,
@@ -48,6 +49,10 @@ export const BAL = {
   //   perSeat: mỗi ghế ăn tại chỗ làm khách tới thêm 1.5%   min: khoảng cách tối thiểu giữa 2 khách (giây)
   //   bulkMax: khi hàng chờ đã kín mà quầy còn ứ hàng, khách mua nhiều hơn tối đa ×bulkMax
   demand: { util: 1.1, perSeat: .015, min: { walker: 1.1, car: 2.4, bike: 2.0 }, bulkMax: 2.5, stall: 5 },   // stall: giây chờ món hết hàng trước khi trả phần đã nhận
+  // MÓN ĐẶC BIỆT: cứ `every` giây đổi một món bán giá ×mul, khách gọi món đó nhiều hơn ×weight (từ giai đoạn `fromStage`)
+  special: { every: 180, mul: 1.5, weight: 2, fromStage: 1 },
+  // DANH HIỆU (sau khi hoàn thành cửa hàng theo giai đoạn): mỗi danh hiệu +titleStep thu nhập vĩnh viễn
+  titleStep: .05,
   staffReq: 2,                                     // số nhân viên phục vụ cần có để chi nhánh "tự động hoàn toàn" (store.staffReq ghi đè)
 };
 /* ---------- Cửa hàng theo GIAI ĐOẠN (store.stages + store.plan) ----------
@@ -132,6 +137,8 @@ export const BUILTIN_STATIONS = {
   trash: { role: 'trash', name: 'Thùng rác', icon: '🗑️' },
   padP: { role: 'pad', name: 'Khu Nâng cấp', icon: '💪' },
   padHR: { role: 'pad', name: 'Phòng Nhân sự', icon: '👥' },
+  // bảng đơn đặt tiệc: entity cần acc (món nhận) + money; mỗi cấp: đơn tới dày hơn (every), thưởng cao hơn (bonus), đơn to hơn (size)
+  orderboard: { role: 'orders', name: 'Bảng đơn đặt tiệc', icon: '📋', lv: { max: 3, every: [70, 58, 46, 36], dur: [160, 150, 140, 130], bonus: [1.8, 2.0, 2.3, 2.6], size: [1, 1.1, 1.2, 1.35], max: [20, 26, 32, 38], base: 160 } },
   // khu mở rộng mặt bằng: entity cần rect [x0,z0,x1,z1]; x,z là vị trí ô mua (đặt ở phần đã mở)
   area: { role: 'area', name: 'Mở rộng cửa hàng', icon: '🧱' },
 };
@@ -151,6 +158,25 @@ export const DEFAULT_OUTFITS = {
   collector: { shirt: '#5b2c83', pants: '#1e1e24', hat: 'top', hatColor: '#1e1e24', tie: '#ffd23f' },
   rider: { shirt: '#27ae60', pants: '#2c3e50', hat: 'cap', hatColor: '#27ae60' },
 };
+
+/* ---------- Diện mạo theo cấp nâng cấp ----------
+   Người chơi: giày theo Tốc độ, balo theo Sức chứa, đồng phục theo Lợi nhuận (theme.outfits.playerTiers[0..3]).
+   Nhân viên: đồng phục theo (Tốc độ + Sức chứa nhân viên) (theme.outfits.staffTiers[0..3]), giày & balo như trên. */
+export const DEFAULT_TIERS = {
+  player: [{}, { tie: '#e53935' }, { tie: '#ffc400', badge: true }, { tie: '#ffc400', badge: true, apron: '#ffc400' }],
+  staff: [{}, { tie: '#ffffff' }, { tie: '#ffc400', badge: true }, { tie: '#ffc400', badge: true, apron: '#ffc400' }],
+};
+const SHOE_COL = ['#2b2b2b', '#e53935', '#00c853', '#ffc400'];
+const tier10 = l => l >= 10 ? 3 : l >= 7 ? 2 : l >= 4 ? 1 : 0;   // cấp 1..10 -> bậc 0..3
+const tier8 = l => l >= 7 ? 3 : l >= 5 ? 2 : l >= 3 ? 1 : 0;     // cấp 1..8  -> bậc 0..3
+const pack10 = l => l >= 9 ? 3 : l >= 6 ? 2 : l >= 3 ? 1 : 0;
+export function playerLook(u) {
+  return Object.assign({}, OUTFITS.player, OUTFITS.playerTiers[tier10(u.profit)] || {}, { shoe: SHOE_COL[tier10(u.speed)], pack: pack10(u.cap) });
+}
+export function staffLook(u) {
+  const t = Math.min(3, Math.floor((u.sspeed + u.scap - 2) / 4));
+  return Object.assign({}, OUTFITS.staff, OUTFITS.staffTiers[t] || {}, { shoe: SHOE_COL[tier8(u.sspeed)], pack: tier8(u.scap) });
+}
 
 /* ---------- Chữ hiển thị mặc định ---------- */
 export const DEFAULT_STRINGS = {
@@ -210,6 +236,7 @@ export function prepareTheme() {
     BAL[k] = (v && typeof v === 'object' && !Array.isArray(v) && BAL[k] && typeof BAL[k] === 'object' && !Array.isArray(BAL[k])) ? Object.assign({}, BAL[k], v) : v;
   for (const k in (THEME.upgrades || {})) UPG[k] = Object.assign({}, UPG[k], THEME.upgrades[k]);
   OUTFITS = {}; for (const k in DEFAULT_OUTFITS) OUTFITS[k] = Object.assign({}, DEFAULT_OUTFITS[k], (THEME.outfits || {})[k]);
+  OUTFITS.playerTiers = (THEME.outfits || {}).playerTiers || DEFAULT_TIERS.player; OUTFITS.staffTiers = (THEME.outfits || {}).staffTiers || DEFAULT_TIERS.staff;
   if (THEME.init) THEME.init();                       // theme tạo texture / geometry riêng
   ITEM = {}; // gộp từng item: theme có thể chỉ ghi đè vài trường của item có sẵn (vd: đổi tên "trash")
   for (const k of new Set([...Object.keys(BUILTIN_ITEMS), ...Object.keys(THEME.items || {})]))
@@ -232,7 +259,8 @@ export function validateTheme() {
     const st = STATIONS[e.k]; if (!st) { err.push(`Store ${si}: entity "${e.id}" có k="${e.k}" chưa khai báo trong stations`); return; }
     if (st.role === 'producer' && !ITEM[e.item || st.item]) err.push(`Store ${si}: producer "${e.id}" thiếu item hợp lệ`);
     if (st.role === 'consumer') for (const t of (e.acc || [])) if (!ITEM[t]) err.push(`Store ${si}: "${e.id}" nhận item "${t}" chưa khai báo`);
-    if (st.role === 'consumer' && !e.money) err.push(`Store ${si}: "${e.id}" thiếu vị trí money`);
+    if ((st.role === 'consumer' || st.role === 'orders') && !e.money) err.push(`Store ${si}: "${e.id}" thiếu vị trí money`);
+    if (st.role === 'orders') for (const t of (e.acc || [])) if (!ITEM[t]) err.push(`Store ${si}: "${e.id}" nhận item "${t}" chưa khai báo`);
     if (st.role === 'assembler') { const r = e.recipe || st.recipe, o = e.output || st.output; if (!r || !Object.keys(r).length) err.push(`Store ${si}: bàn lắp ráp "${e.id}" thiếu recipe`); else for (const t in r) if (!ITEM[t]) err.push(`Store ${si}: "${e.id}" cần nguyên liệu "${t}" chưa khai báo`); if (!ITEM[o]) err.push(`Store ${si}: "${e.id}" có output "${o}" chưa khai báo`); }
     if (st.model === 'showroom' && (!Array.isArray(e.displays) || e.displays.length !== (e.acc || []).length)) err.push(`Store ${si}: phòng trưng bày "${e.id}" cần displays – mỗi món trong acc một bục [x, z]`);
     if (st.role === 'converter') for (const t of [e.input || st.input, e.output || st.output]) if (!ITEM[t]) err.push(`Store ${si}: "${e.id}" dùng item "${t}" chưa khai báo`);

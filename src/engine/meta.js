@@ -24,7 +24,7 @@ export const starXP = s => s <= 0 ? 0 : BAL.rep.stars[Math.min(s, MAX_STAR()) - 
 
 /* ---------- Danh tiếng ---------- */
 export function addRep(n) {
-  if (!store || n <= 0 || store.st.done) return false;   // chi nhánh đã về đích: danh tiếng không còn là mục tiêu
+  if (!store || n <= 0 || store.retired()) return false;   // chi nhánh đã về đích: danh tiếng không còn là mục tiêu
   addRepTo(n); return true;
 }
 function addRepTo(n) {

@@ -77,7 +77,7 @@ export function clearEvent() {
 export function updateEvents(dt) {
   const ev = Ev.cur;
   if (!ev) {
-    if (store.st.done || Object.keys(store.st.unlocked).length < BAL.event.minUnlocked) return;   // chi nhánh đã về đích: không còn sự kiện
+    if (store.retired() || Object.keys(store.st.unlocked).length < BAL.event.minUnlocked) return;   // chi nhánh đã về đích: không còn sự kiện
     const q = curQuest(); if (q && q.type === 'event') Ev.t = Math.min(Ev.t, 6);   // nhiệm vụ đang chờ sự kiện -> gọi sớm
     Ev.t -= dt;
     if (Ev.t <= 0) { const list = eligible(); Ev.t = 8; if (list.length) startEvent(pick(list)); }

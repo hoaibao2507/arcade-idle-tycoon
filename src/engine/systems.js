@@ -1,6 +1,7 @@
 import { THREE } from './three.js';
 import { $, canvas, clamp, fmt, mesh, PI, pick, PLANE, rand, scene, Sfx, T, time, V } from './core.js';
-import { BAL, isStaged, PAD_UPG, planSteps, QUESTS, starOf, stepDone, STORES, STR, UPG } from './data.js';
+import { BAL, isStaged, ITEM, PAD_UPG, planSteps, playerLook, QUESTS, staffLook, starOf, stepDone, STORES, STR, UPG } from './data.js';
+import { dress } from './characters.js';
 import { Consumer } from './entities.js';
 import { store, tick, travel } from './game.js';
 import { floatText } from './labels.js';
@@ -48,13 +49,33 @@ export function clearPadDismissed() { padDismissed = null; }
 export function resetQuestUI() { lastQuestKey = ''; questHold = 0; }
 export function setResetting(v) { resetting = v; }
 // chi nhánh đã hoàn thành (st.done) thì không còn nhiệm vụ: nó tự vận hành, người chơi đi tiếp
-export const curQuest = () => store.st.done ? null : QUESTS[store.si][store.st.q] || null;
+export const curQuest = () => store.retired() ? null : QUESTS[store.si][store.st.q] || (isStaged(store.def) && store.st.done ? titleQuest() : null);
+/* ---------- DANH HIỆU VÔ TẬN (cửa hàng theo giai đoạn đã hoàn thành) ----------
+   Mục tiêu lớn dần mãi; xong mỗi mục: +1 danh hiệu = +BAL.titleStep thu nhập vĩnh viễn. */
+const TITLES = ['Quán quen của phố', 'Điểm hẹn thành phố', 'Nhà hàng được yêu thích', 'Ngôi sao ẩm thực', 'Biểu tượng ẩm thực', 'Huyền thoại'];
+export const titleName = n => n <= 0 ? '' : n <= TITLES.length ? TITLES[n - 1] : `${TITLES[TITLES.length - 1]} ${n - TITLES.length + 1}`;
+let _tq = null;
+function titleQuest() {
+  const n = store.st.title || 0, k = Math.pow(1.6, n);
+  if (_tq && _tq.n0 === n && _tq.si === store.si) return _tq;
+  const kinds = [
+    { type: 'sell', n: Math.round(400 * k / 50) * 50, icon: '🛒', text: v => `Bán ${fmt(v)} món` },
+    { type: 'happy', n: Math.round(120 * k / 10) * 10, icon: '😍', text: v => `Phục vụ ${fmt(v)} khách hài lòng` },
+    { type: 'collect', n: Math.round(25000 * store.mult * k / 1000) * 1000, icon: '💵', text: v => `Thu $${fmt(v)} tiền khách trả` },
+    { type: 'order', n: Math.max(2, Math.round(3 * Math.pow(1.4, n))), icon: '📋', text: v => `Hoàn thành ${v} đơn đặt tiệc`, need: () => store.entList.some(e => e.isOrderBoard) },
+    { type: 'event', n: Math.max(2, Math.round(2 * Math.pow(1.3, n))), icon: '🎉', text: v => `Hoàn thành ${v} sự kiện` },
+  ].filter(q => !q.need || q.need());
+  const q = kinds[n % kinds.length];
+  _tq = { n0: n, si: store.si, type: q.type, n: q.n, icon: '🏅', text: `Danh hiệu "${titleName(n + 1)}": ${q.text(q.n)}`, r: Math.round(300 * k), title: true };
+  return _tq;
+}
 // "bus" sự kiện trong game: nhiệm vụ, thử thách hằng ngày, sự kiện ngẫu nhiên đều nghe ở đây
 export function emit(type, data = {}) {
+  if (type === 'earn') save.earned = (save.earned || 0) + (data.n || 0);
   trackDaily(type, type === 'earn' || type === 'sell' ? (data.n || 1) : 1); eventNotify(type, data);
   const q = curQuest(); if (!q || q.type !== type) return;
   if (type === 'deliver' && q.item && data.item !== q.item) return;
-  if (['deliver', 'collect', 'sell', 'clean', 'event', 'happy'].includes(type)) store.st.qp += data.n || 1;
+  if (['deliver', 'collect', 'sell', 'clean', 'event', 'happy', 'order'].includes(type)) store.st.qp += data.n || 1;
 }
 export function questProgress(q) {
   const st = store.st;
@@ -66,11 +87,12 @@ export function questProgress(q) {
     case 'expand': return [st.done ? 1 : 0, 1];
     case 'star': return [Math.min(q.n, starOf(st.rep)), q.n];
     case 'stage': return [Math.min(q.n, st.stage || 0), q.n];
+    case 'order': return [Math.min(st.qp, q.n), q.n];
     default: return [Math.min(st.qp, q.n), q.n];
   }
 }
 export let questHold = 0;
-$('quest').addEventListener('click', () => { if (store && store.st.done) $('bMap').click(); });
+$('quest').addEventListener('click', () => { if (store && store.retired()) $('bMap').click(); });
 export function updateQuest(dt = 0) {
   if (questHold > 0) { questHold -= dt; return; }
   const q = curQuest(), el = $('quest');
@@ -87,7 +109,7 @@ export function updateQuest(dt = 0) {
     return;
   }
   el.classList.remove('done');
-  const key = store.si + ':' + store.st.q;
+  const key = store.si + ':' + store.st.q + ':' + (q.title ? store.st.title : '');
   if (key !== lastQuestKey) {
     lastQuestKey = key; $('qicon').textContent = q.icon; $('qtext').textContent = q.text;
     $('qrew').textContent = fmt(Math.round(q.r * store.mult)); el.querySelector('.qr').style.display = q.r ? '' : 'none';
@@ -97,7 +119,9 @@ export function updateQuest(dt = 0) {
   $('qnum').textContent = q.type === 'collect' ? `$${fmt(a)}/${fmt(b)}` : `${a}/${b}`;
   if (a >= b) {
     const rw = Math.round(q.r * store.mult);
-    store.st.q++; store.st.qp = 0;
+    if (q.title) { store.st.title = (store.st.title || 0) + 1; toast(`🏅 Danh hiệu mới: <b>${titleName(store.st.title)}</b> · thu nhập +${Math.round(BAL.titleStep * 100 * store.st.title)}%`); }
+    else store.st.q++;
+    store.st.qp = 0;
     if (rw > 0) { save.cash += rw; bumpCash(); floatText(`+$${fmt(rw)}`, P.pos.clone().setY(2.6), 'g'); }
     addRep(BAL.rep.quest);
     Sfx.play('quest'); confetti(P.pos.x, 2, P.pos.z, 26);
@@ -119,6 +143,7 @@ export function questTarget(q, out) {
     case 'level': { const z = S.uz['lv:' + q.id]; return z ? out.set(z.x, 0, z.z) : null; }
     case 'expand': { const z = S.uz.expand || S.uz.finish; return z ? out.set(z.x, 0, z.z) : null; }
     case 'stage': { const z = S.uz.stage; return z ? out.set(z.x, 0, z.z) : null; }
+    case 'order': { const b = S.entList.find(e => e.isOrderBoard && e.order); if (!b) return null; if (P.stack.n && b.stocks[t] && b.stocks[t].free() > 0) return out.set(b.zone.x, 0, b.zone.z); const miss = Object.keys(b.order.need).find(k => b.stocks[k].n < b.order.need[k]); let so = null; for (const s of S.sources) if (s.type === miss && (!so || s.stack.n > so.stack.n)) so = s; return so ? out.set(so.zone.x, 0, so.zone.z) : out.set(b.zone.x, 0, b.zone.z); }
     case 'deliver': {
       if (t === q.item && P.stack.n > 0) { const sk = S.sinks.find(s => s.type === q.item && s.ent instanceof Consumer) || S.sinks.find(s => s.type === q.item); return sk ? out.set(sk.zone.x, 0, sk.zone.z) : null; }
       let so = null; for (const s of S.sources) if (s.type === q.item && (!so || s.stack.n > so.stack.n)) so = s; return so ? out.set(so.zone.x, 0, so.zone.z) : null;
@@ -179,7 +204,7 @@ export function spawnBoost() {
 export function updateBoosts(dt) {
   for (const k in P.boost) P.boost[k] = Math.max(0, P.boost[k] - dt);
   const b = Boost.cur;
-  if (!b) { if (!store.st.done) { Boost.t -= dt; if (Boost.t <= 0) { Boost.t = BAL.boost.every; spawnBoost(); } } }   // chi nhánh đã xong: không làm phiền
+  if (!b) { if (!store.retired()) { Boost.t -= dt; if (Boost.t <= 0) { Boost.t = BAL.boost.every; spawnBoost(); } } }   // chi nhánh đã xong: không làm phiền
   else {
     b.life -= dt; b.holder.rotation.y += dt * 2; b.holder.position.y = .55 + Math.sin(time * 3) * .15; b.ring.material.opacity = .5 + Math.sin(time * 5) * .3;
     const remain = b.price - b.paid;
@@ -205,6 +230,8 @@ export function updateBoosts(dt) {
     if (b.life <= 0) { if (b.paid > 0) { save.cash += b.paid; bumpCash(); toast('↩️ Vật phẩm biến mất, đã hoàn lại $' + fmt(b.paid)); } removeBoost(); }
   }
   let html = '';
+  const sp = store.special;   // món đặc biệt đang bán giá cao
+  if (sp) html += `<div class="bchip sp" title="Món đặc biệt: giá x${BAL.special.mul}, khách gọi nhiều hơn"><b>⭐${ITEM[sp.type].icon}</b>x${BAL.special.mul} · ${Math.floor(sp.t / 60)}:${String(Math.floor(sp.t % 60)).padStart(2, '0')}</div>`;
   for (const t of BOOSTS) if (P.boost[t.k] > 0) html += `<div class="bchip" title="${t.desc}"><b>${t.icon}</b>${Math.ceil(P.boost[t.k])}s</div>`;
   const be = $('boosts'); if (be._h !== html) { be.innerHTML = html; be._h = html; }
 }
@@ -237,6 +264,21 @@ export function upgMax(k) {
   const u = UPG[k], d = store.def; if (!isStaged(d)) return u.max;
   return Math.min(u.max, Math.ceil(u.max * (store.stage() + 1) / d.stages.length));
 }
+// mặc lại cho người chơi & nhân viên theo cấp nâng cấp hiện tại; fx = hiệu ứng khi trang phục đổi
+let _lookKey = { p: '', s: '' };
+export function refreshLooks(fx) {
+  const u = store.st.upg, pl = playerLook(u), sl = staffLook(u), pk = JSON.stringify(pl), sk = JSON.stringify(sl);
+  if (pk !== _lookKey.p) {
+    const first = !_lookKey.p; _lookKey.p = pk; dress(P.h, pl);
+    if (fx && !first) { confetti(P.pos.x, 2.2, P.pos.z, 40); ringBurst(P.pos.x, P.pos.z, '#ffd23f', 2.5); toast('👕 Diện mạo mới cho bạn!'); }
+  }
+  if (sk !== _lookKey.s) {
+    const first = !_lookKey.s; _lookKey.s = sk;
+    for (const s of store.staff) { dress(s.h, Object.assign({}, s.look, sl)); if (fx && !first) { confetti(s.h.root.position.x, 2, s.h.root.position.z, 18); } }
+    if (fx && !first && store.staff.length) toast('👔 Nhân viên có đồng phục mới!');
+  }
+}
+export function resetLooks() { _lookKey = { p: '', s: '' }; }
 export let toastT = null;
 export function toast(msg) { const el = $('toast'); el.innerHTML = msg; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 2200); }
 export const upgCost = key => { const u = UPG[key], n = store.st.upg[key] - u.start; return Math.round(u.base * Math.pow(u.g, n) * store.mult); };
@@ -260,7 +302,7 @@ $('pList').addEventListener('click', e => {
   save.cash -= cost; st.upg[k]++; Sfx.play(k === 'hire' ? 'hire' : 'buy'); confetti(P.pos.x, 2, P.pos.z, 16, .7);
   if (k === 'hire') { store.addStaff(true); toast('🧑‍🍳 Nhân viên mới đã vào làm!'); }
   if (k === 'mgr') { store.addCollector(true); toast('🕴️ Quản lý sẽ tự gom tiền cho bạn!'); }
-  emit('upgrade', { key: k }); renderPanel(); store.refreshZones(); writeSave();   // nhân viên/quản lý tính vào mục tiêu chi nhánh
+  emit('upgrade', { key: k }); renderPanel(); store.refreshZones(); refreshLooks(true); writeSave();   // nhân viên/quản lý tính vào mục tiêu chi nhánh
 });
 $('pClose').addEventListener('click', () => { padDismissed = panelPad; closePanel(); });
 export function showModal(id) { $(id).classList.add('on'); }

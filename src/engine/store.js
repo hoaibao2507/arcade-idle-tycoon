@@ -2,7 +2,7 @@ import { THREE } from './three.js';
 import { humanPool } from './characters.js';
 import { CAR_COLORS } from './clients.js';
 import { $, at, box, ctex, cyl, floorTex, fmt, mat, mesh, PI, pick, PLANE, rand, rbox, RNG, scene, Sfx, signTex, sph, T, time, V } from './core.js';
-import { BAL, cashierCost, entIcon, entName, isStaged, levelCost, LV, planSteps, roleOf, staffCap, stageLook, starOf, stationOf, stepDone, storeMult, STORES, STR } from './data.js';
+import { BAL, cashierCost, entIcon, entName, isStaged, ITEM, levelCost, LV, planSteps, roleOf, staffCap, stageLook, starOf, stationOf, stepDone, storeMult, STORES, STR } from './data.js';
 import { MODEL_CLASS, MoneyPile, ROLE_CLASS } from './entities.js';
 import { travel } from './game.js';
 import { Label } from './labels.js';
@@ -16,6 +16,9 @@ import { clearEvent } from './events.js';
 import { Collector, Staff } from './workers.js';
 import { FloorTile, UnlockZone } from './zones.js';
 import { buildAreaBlock } from './areas.js';
+import { markConquered, nextTheme } from '../journey.js';
+import { THEME } from './data.js';
+import { disposeMerged, freeze, mergeStatic } from './optimize.js';
 /* =====================================================================
    STORE (world container)
    ===================================================================== */
@@ -25,8 +28,10 @@ export class Store {
     this.group = new THREE.Group(); scene.add(this.group);
     this.ents = {}; this.entList = []; this.zones = []; this.obstacles = []; this.walls = []; this.clients = []; this.staff = []; this.workers = []; this.tables = [];
     this.consumers = []; this.sinks = []; this.sources = []; this.piles = []; this.labels = []; this.uz = {}; this.lockTiles = {}; this.spawnMul = 1; this.trashCan = null; this.traffic = []; this.trafficT = 1;
-    this.nav = new Nav(-20, -11, 20, 15, .5);
     this.Bmax = storeBounds(this.def);       // mặt bằng tối đa (gồm cả khu mở rộng)
+    const lanes = this.def.ents.filter(e => e.lane).map(e => Math.abs(e.lane.x) + 2);
+    const nx = Math.max(20, -this.Bmax.x0 + 3, this.Bmax.x1 + 3, ...lanes);   // lưới tìm đường phủ cả khu mở rộng xa nhất
+    this.nav = new Nav(-nx, -11, nx, 15, .5);
     this.B = this.curBounds();               // mặt bằng đang mở (tường/sàn dựng theo đây)
     this.blocks = {};                        // khu mở rộng chưa mua: id -> { group, rect }
     buildOutside(this);
@@ -48,12 +53,27 @@ export class Store {
     return B;
   }
   stage() { return this.st.stage || 0; }
+  // chi nhánh cũ đã "về đích" (theme nhiều chi nhánh): tự chạy, không còn nhiệm vụ/sự kiện. Cửa hàng theo giai đoạn thì chơi tiếp mãi.
+  retired() { return !!this.st.done && !isStaged(this.def); }
+  // hệ số thu nhập vĩnh viễn từ danh hiệu
+  titleMul() { return 1 + BAL.titleStep * (this.st.title || 0); }
+  // món đặc biệt đang áp dụng (null nếu chưa tới giai đoạn / chưa đủ món)
+  updateSpecial(dt) {
+    const sp = this.special;
+    if (isStaged(this.def) && this.stage() < BAL.special.fromStage) { this.special = null; return; }
+    if (sp && (sp.t -= dt) > 0 && this.hasSource(sp.type)) return;
+    const sold = [...new Set(this.consumers.flatMap(c => c.availTypes()))].filter(t => !sp || t !== sp.type);
+    if (sold.length < 1 || (!sp && [...new Set(this.consumers.flatMap(c => c.availTypes()))].length < 2)) { this.special = null; return; }
+    this.special = { type: pick(sold), t: BAL.special.every };
+    toast(`⭐ Món đặc biệt: <b>${ITEM[this.special.type].icon} ${ITEM[this.special.type].name}</b> giá x${BAL.special.mul}!`);
+  }
+  priceOf(t) { return ITEM[t].price * (this.special && this.special.type === t ? BAL.special.mul : 1); }
   /* ---------- năng suất (cung) ----------
      Món/giây thực sự làm ra được của từng loại item, đi theo cả chuỗi: máy chế biến / bàn lắp ráp bị giới hạn bởi
      nguyên liệu đầu vào (chia đều cho các nơi cùng nhận nguyên liệu đó). Tính lại mỗi 2 giây. */
   supplyRates() {
     if (this._sup && time - this._supT < 2) return this._sup;
-    const sinks = {}; for (const sk of this.sinks) sinks[sk.type] = (sinks[sk.type] || 0) + 1;
+    const sinks = {}; for (const sk of this.sinks) if (sk.stack.cap > 0) sinks[sk.type] = (sinks[sk.type] || 0) + 1;   // chỗ nhận đang đóng (cap 0) không tính
     const memo = {}, busy = new Set();
     const eff = t => {
       if (t in memo) return memo[t]; if (busy.has(t)) return 0; busy.add(t); let r = 0;
@@ -69,6 +89,8 @@ export class Store {
     this._sup = { eff, sinks }; this._supT = time; return this._sup;
   }
   // món/giây mà một quầy có thể bán (phần của nó trong tổng năng suất mỗi loại món)
+  // phần năng suất của một loại món dành cho mỗi nơi nhận nó (món/giây)
+  typeSupply(t) { const { eff, sinks } = this.supplyRates(); return eff(t) / (sinks[t] || 1); }
   supplyFor(cons) { const { eff, sinks } = this.supplyRates(); let r = 0; for (const t of cons.availTypes()) r += eff(t) / (sinks[t] || 1); return r; }
   tableTier() { return isStaged(this.def) ? (stageLook(this.def, this.stage()).table ?? 0) : (this.def.table ?? 0); }
   label(html, cls, fn) { return new Label(html, cls, fn, this); }
@@ -156,8 +178,8 @@ export class Store {
         if (x.kind === 'stage') {
           const sg = d.stages[x.n];
           if ((sg.star || 0) > star) locks.set('lock:stage', [pos, sg.icon || '🏗️', sg.name, `Cần ★${sg.star}`]); else want.set('stage', x);
-        } else if (this.progress() < 1) locks.set('lock:finish', [pos, '🏆', 'Hoàn thành', '👥 Đủ nhân sự']);
-        else if ((d.starReq || 0) > star) locks.set('lock:finish', [pos, '🏆', 'Hoàn thành', `Cần ★${d.starReq}`]);
+        } else if (this.progress() < 1) locks.set('lock:finish', [pos, '🏆', 'Chinh phục', '👥 Đủ nhân sự']);
+        else if ((d.starReq || 0) > star) locks.set('lock:finish', [pos, '🏆', 'Chinh phục', `Cần ★${d.starReq}`]);
         else want.set('finish', x);
         break;
       }
@@ -173,12 +195,13 @@ export class Store {
     for (const [k, [p, icon, title, text]] of locks) this.setLockTile(k, true, p[0], p[1], icon, title, text);
     for (const [k, x] of want) {
       if (this.uz[k]) continue;
-      const e = E(x.id), ent = this.ents[x.id], m = this.mult;
+      // stageCost[seg]: hệ số giá theo giai đoạn – giai đoạn sau thu nhập cao hơn nên mọi thứ mua ở đó đắt hơn tương ứng
+      const e = E(x.id), ent = this.ents[x.id], sm = (d.stageCost && d.stageCost[x.seg]) || 1, m = this.mult * sm;
       if (x.kind === 'ent') this.uz[k] = new UnlockZone(this, k, e.x, e.z, e.cost * BAL.costScale * m, entIcon(e), roleOf(e) === 'area' ? 'area' : 'n', () => this.unlockEnt(e), entName(e));
-      else if (x.kind === 'lv') this.uz[k] = new UnlockZone(this, k, e.up[0], e.up[1], levelCost(ent.lk, ent.level, this.si), '⬆️', 'lv', () => this.levelUp(ent), 'Lv' + (ent.level + 2));
-      else if (x.kind === 'cash') this.uz[k] = new UnlockZone(this, k, e.hire[0], e.hire[1], cashierCost(e, this.si), '💁', 'lv', () => this.hireCashier(ent), 'Thu ngân');
-      else if (x.kind === 'stage') { const sg = d.stages[x.n], p = sg.at || d.expand; this.uz[k] = new UnlockZone(this, k, p[0], p[1], sg.cost * BAL.costScale * m, sg.icon || '🏗️', 'gold', () => this.stageUp(), 'Nâng cấp: ' + sg.name); toast(`${sg.icon || '🏗️'} Có thể nâng cấp cửa hàng thành <b>${sg.name}</b>!`); }
-      else { this.uz[k] = new UnlockZone(this, k, d.expand[0], d.expand[1], d.expandCost * BAL.costScale * m, '🏆', 'gold', () => this.finish(), 'Hoàn thành'); toast('🏆 Ô hoàn thành đã xuất hiện!'); }
+      else if (x.kind === 'lv') this.uz[k] = new UnlockZone(this, k, e.up[0], e.up[1], levelCost(ent.lk, ent.level, this.si) * sm, '⬆️', 'lv', () => this.levelUp(ent), 'Lv' + (ent.level + 2));
+      else if (x.kind === 'cash') this.uz[k] = new UnlockZone(this, k, e.hire[0], e.hire[1], cashierCost(e, this.si) * sm, '💁', 'lv', () => this.hireCashier(ent), 'Thu ngân');
+      else if (x.kind === 'stage') { const sg = d.stages[x.n], p = sg.at || d.expand; this.uz[k] = new UnlockZone(this, k, p[0], p[1], sg.cost * BAL.costScale * this.mult, sg.icon || '🏗️', 'gold', () => this.stageUp(), 'Nâng cấp: ' + sg.name); toast(`${sg.icon || '🏗️'} Có thể nâng cấp cửa hàng thành <b>${sg.name}</b>!`); }
+      else { this.uz[k] = new UnlockZone(this, k, d.expand[0], d.expand[1], d.expandCost * BAL.costScale * m, '🏆', 'gold', () => this.finish(), 'Chinh phục'); toast('🏆 Ô CHINH PHỤC đã xuất hiện – đích cuối cùng!'); }
     }
   }
   // lên giai đoạn mới: mở khu mở rộng của giai đoạn, dựng lại vỏ cửa hàng với diện mạo mới
@@ -197,8 +220,7 @@ export class Store {
     for (const t of this.tables) if (t.setTier) t.setTier(this.tableTier());
   }
   finish() {
-    this.st.done = true; save.done = true; clearEvent(); removeBoost();
-    showMsg('🏆', STR('winTitle'), STR('winText'), [{ t: 'Tiếp tục kinh doanh', c: 'btn', f: closeMsg }]);
+    this.st.done = true; save.done = true; conquer(this);
     emit('expand', {}); writeSave();
   }
   unlockEnt(e) {
@@ -220,8 +242,7 @@ export class Store {
       if (!save.unlockedStores.includes(next)) save.unlockedStores.push(next);
       showMsg('🏁', 'Chi nhánh về đích!', `<b>${this.def.name}</b> giờ <b>tự vận hành hoàn toàn</b> – thu ngân bán hàng, nhân viên tiếp hàng & dọn bàn, quản lý gom tiền. Tiền sẽ tự gửi về cho bạn (cả khi offline), không cần quay lại đây nữa.<br><br>🔑 Đã mở khóa chi nhánh mới: <b>${STORES[next].icon} ${STORES[next].name}</b>`, [{ t: 'Đi tới chi nhánh mới', c: 'btn', f: () => { closeMsg(); travel(next); } }, { t: 'Ở lại đây', c: 'btn b', f: closeMsg }]);
     } else {
-      save.done = true;
-      showMsg('🏆', STR('winTitle'), STR('winText'), [{ t: 'Tiếp tục kinh doanh', c: 'btn', f: closeMsg }]);
+      save.done = true; conquer(this);
     }
     emit('expand', {}); writeSave();
   }
@@ -262,6 +283,7 @@ export class Store {
       for (const so of this.sources) { if (so.type !== sk.type) continue; const a = so.stack.n - so.stack.res; if (a > av) { av = a; src = so; } }
       if (!src) continue;
       let score = 1 - (st.n + st.incoming + st.res) / cap; if (st.n === 0) score += .5; if (src.stack.n >= src.stack.cap * .8) score += .3;
+      if (sk.ent.isOrderBoard) score += .6;   // đơn đặt tiệc có hạn giờ: nhân viên ưu tiên
       if (score > bs) { bs = score; best = { sk, src, need, av }; }
     }
     if (best) {
@@ -273,6 +295,7 @@ export class Store {
   }
   maxZoneCost() { let m = 0; for (const k in this.uz) m = Math.max(m, this.uz[k].remain); return m; }
   update(dt) {
+    this.updateSpecial(dt);
     for (const e of this.entList) e.update(dt);
     for (let i = this.clients.length - 1; i >= 0; i--) this.clients[i] && this.clients[i].update(dt);
     for (const s of this.staff) s.update(dt);
@@ -336,6 +359,18 @@ export class Store {
                    rộng hoặc lên giai đoạn mới.
    ===================================================================== */
 // mặt bằng tối đa: base [x0, x1] (mặc định -10..10) gộp với rect của mọi khu mở rộng
+/* ---------- CHINH PHỤC THEME: đích cuối cùng ----------
+   Ghi nhận vào hành trình, mở theme tiếp theo, hiện màn hình tổng kết + nút sang theme mới. */
+export function conquer(S) {
+  markConquered(THEME.id); writeSave();
+  const nx = nextTheme(THEME.id), mins = Math.round((save.playSec || 0) / 60), h = Math.floor(mins / 60);
+  const stats = `<div class="win-stats"><div>⏱️ <b>${h ? h + ' giờ ' : ''}${mins % 60} phút</b> chơi</div><div>🛒 <b>${fmt(S.st.sold)}</b> món đã bán</div><div>💰 <b>$${fmt(save.earned || 0)}</b> doanh thu</div><div>⭐ <b>★${S.star()}</b> danh tiếng</div></div>`;
+  const stay = '🏅 Ở lại tiếp tục kinh doanh: chinh phục <b>danh hiệu</b> mới, mỗi danh hiệu <b>+' + Math.round(BAL.titleStep * 100) + '% thu nhập</b>.';
+  const btns = nx ? [{ t: `➡️ Chơi tiếp: ${nx.icon} ${nx.name}`, c: 'btn', f: () => { writeSave(); location.search = '?theme=' + nx.id; } }, { t: 'Ở lại kinh doanh', c: 'btn b', f: closeMsg }]
+    : [{ t: 'Tiếp tục kinh doanh', c: 'btn', f: closeMsg }];
+  showMsg('🏆', STR('winTitle'), `${STR('winText')}${stats}${nx ? `🔓 Đã mở khóa chủ đề mới: <b>${nx.icon} ${nx.name}</b>!<br><br>` : '🌟 Bạn đã chinh phục <b>mọi chủ đề</b> của trò chơi!<br><br>'}<small>${stay}</small>`, btns);
+  confetti(P.pos.x, 3, P.pos.z, 150); Sfx.play('quest');
+}
 export function storeBounds(def) {
   const [bx0, bx1] = def.base || [-10, 10], B = { x0: bx0, z0: -8, x1: bx1, z1: 7 };
   for (const e of def.ents) if (e.rect) { B.x0 = Math.min(B.x0, e.rect[0]); B.x1 = Math.max(B.x1, e.rect[2]); }
@@ -344,7 +379,7 @@ export function storeBounds(def) {
 export function plane(parent, w, d, x, y, z, m, rotY = 0) { const p = new THREE.Mesh(PLANE, m); p.rotation.set(-PI / 2, 0, rotY); p.scale.set(w, d, 1); p.position.set(x, y, z); p.receiveShadow = true; parent.add(p); return p; }
 const laneOf = (d, side) => { const e = d.ents.find(e => e.lane && Math.sign(e.lane.x) === side); return e ? e.lane : null; };
 export function buildOutside(S) {
-  const d = S.def, g = S.group, r = RNG(S.si * 31 + 7), M = S.Bmax;
+  const d = S.def, g = new THREE.Group(), r = RNG(S.si * 31 + 7), M = S.Bmax;
   const gt = T.grass.clone(); gt.needsUpdate = true; gt.repeat.set(40, 40);
   plane(g, 160, 160, 0, 0, 0, new THREE.MeshStandardMaterial({ map: gt, roughness: 1 }));
   const wt = T.walk.clone(); wt.needsUpdate = true; wt.repeat.set(30, 1.3);
@@ -367,7 +402,9 @@ export function buildOutside(S) {
   for (const x of [-16, -7.5, 7.5, 16]) { if (nearLane(x, 4)) continue; const l = buildLamp(); at(l, x, 0, 9.4); l.rotation.y = PI / 2; g.add(l); }
   const bcols = ['#f6b26b', '#9fc5e8', '#b6d7a8', '#ea9999', '#d5a6bd', '#ffe599'];
   for (let i = 0; i < 9; i++) { const w = 4 + r() * 3, h = 3 + r() * 6, x = -26 + i * 6.5, z = -16 - r() * 4; const b = rbox(w, h, 4, .1, pick(bcols)); at(b, x, h / 2, z); g.add(b); for (let k = 0; k < Math.floor(h / 1.6); k++) g.add(at(box(w * .7, .5, .05, '#dff3ff', { r: .2 }), x, 1 + k * 1.5, z + 2.02)); }
+  S.group.add(g);
   for (let i = 0; i < 5; i++) { const bx = [-20, -14, 18, 24, 21][i]; if (nearLane(bx, 3)) continue; const bench = new THREE.Group(); bench.add(at(rbox(1.4, .1, .45, .03, '#a0522d'), 0, .45, 0)); bench.add(at(rbox(1.4, .4, .08, .03, '#a0522d'), 0, .7, -.2)); bench.add(at(box(.08, .45, .4, '#555'), -.6, .22, 0)); bench.add(at(box(.08, .45, .4, '#555'), .6, .22, 0)); at(bench, bx, 0, 14.6); bench.rotation.y = PI; g.add(bench); }
+  mergeStatic(g, 16); freeze(g);   // cảnh bên ngoài đứng yên: gộp & đóng băng ma trận
 }
 
 /* ---------- vật liệu sàn theo phong cách ---------- */
@@ -395,21 +432,22 @@ function floorStyleTex(style, c1, c2) {
   else t = floorTex(c1, c2);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; _floorCache.set(key, t); return t;
 }
+let PLANT_MAT = null;
 function buildPlant(r, big) {
   const pot = new THREE.Group(); pot.add(at(cyl(.28, .22, .45, big ? '#8d6e63' : '#c46a3a', 12), 0, .22, 0));
-  const lm = new THREE.MeshStandardMaterial({ color: '#3fa34d', flatShading: true });
+  const lm = PLANT_MAT || (PLANT_MAT = new THREE.MeshStandardMaterial({ color: '#3fa34d', flatShading: true }));
   for (let i = 0; i < (big ? 5 : 3); i++) pot.add(at(mesh(new THREE.IcosahedronGeometry(.32 - i * .04, 0), lm), (r() - .5) * .2, .62 + i * .22, (r() - .5) * .2));
   return pot;
 }
 export function buildShell(S) {
   const d = S.def, B = S.B, look = isStaged(d) ? stageLook(d, S.st.stage) : d, r = RNG(S.si * 17 + 3 + (S.st.stage || 0));
-  if (S.shell) S.group.remove(S.shell);
+  if (S.shell) { S.group.remove(S.shell); disposeMerged(S.shell); }   // giải phóng bản cũ
   const g = S.shell = new THREE.Group(); S.group.add(g); S.walls = [];
   const cx = (B.x0 + B.x1) / 2, fw = B.x1 - B.x0 + .4;
   // sàn
   const fs = look.floorStyle || 'tile', ft = floorStyleTex(fs, look.floor[0], look.floor[1]).clone(); ft.needsUpdate = true;
   const tile = fs === 'marble' ? 4 : 2; ft.repeat.set(fw / tile, 15.4 / tile);
-  plane(g, fw, 15.4, cx, .02, -.5, new THREE.MeshStandardMaterial({ map: ft, roughness: fs === 'marble' ? .3 : .65 }));
+  plane(g, fw, 15.4, cx, .02, -.5, new THREE.MeshStandardMaterial({ map: ft, roughness: fs === 'marble' ? .3 : .65 })).userData.ownMap = true;
   // tường
   const H = look.wallH || 2.6, wallM = mat(look.wall), trimM = mat(look.trim);
   const addWall = (x0, x1, z0, z1, h, m = wallM) => {
@@ -474,4 +512,5 @@ export function buildShell(S) {
   for (const [x, z] of spots.slice(0, nPl)) { const p = buildPlant(r, look.bigPlants); at(p, x, 0, z); g.add(p); }
   // bồn hoa ngoài mặt tiền
   if (look.planters) for (const s of [-1, 1]) { const x = dx + s * (dw + 3.4); g.add(at(rbox(2.2, .4, .5, .05, look.trim), x, .2, 7.55)); for (let i = 0; i < 5; i++) g.add(at(sph(.14, ['#ff5252', '#ffd23f', '#ff80ab', '#ffffff', '#ff5252'][i], 8, 6), x - .8 + i * .4, .48, 7.55)); }
+  mergeStatic(g, 12); freeze(g);   // vỏ cửa hàng đứng yên: gộp theo vật liệu & ô lưới
 }

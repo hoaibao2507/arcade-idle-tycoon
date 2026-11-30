@@ -1,6 +1,7 @@
 import { $, advanceTime, camera, clamp, damp, fmt, H, makeTextures, PI, renderer, scene, Sfx, time, V, W } from './core.js';
 import { BAL, prepareTheme, STORES, STR, THEME } from './data.js';
 import { GAME_CONFIG } from '../config.js';
+import { conquered, isUnlocked, prevTheme } from '../journey.js';
 import { updateLabels } from './labels.js';
 import { initPlayer, P, playerInteract, updatePlayer } from './player.js';
 import { incomePerMin, loadSave, save, SAVE_KEY, writeSave } from './save.js';
@@ -8,7 +9,7 @@ import { initItems, updateFlights, updateParts, updateTweens } from './stack.js'
 import { Store } from './store.js';
 import { clearEvent, Ev, resetEvents, updateEvents } from './events.js';
 import { dailyBadge, ensureDaily } from './meta.js';
-import { Boost, bumpCash, closeMsg, closePanel, initGuide, keys, removeBoost, resetQuestUI, resetting, setResetting, setSound, showMsg, toast, updateBoosts, updateGuide, updateHUD, updateQuest } from './systems.js';
+import { Boost, bumpCash, closeMsg, closePanel, initGuide, keys, refreshLooks, removeBoost, resetLooks, resetQuestUI, resetting, setResetting, setSound, showMsg, toast, updateBoosts, updateGuide, updateHUD, updateQuest } from './systems.js';
 
 /* =====================================================================
    STORE SWITCHING / CAMERA / MAIN LOOP
@@ -19,7 +20,7 @@ export function loadStore(i) {
   closePanel(); removeBoost(); if (store) clearEvent(); if (store) store.dispose();
   save.cur = i; store = new Store(i); Boost.t = BAL.boost.first; resetEvents();
   P.pos.set(store.def.door, 0, 4.5); P.vel.set(0, 0, 0); P.facing = PI; scene.add(P.h.root);
-  camT.copy(P.pos); resetQuestUI(); updateQuest(); writeSave();
+  camT.copy(P.pos); resetQuestUI(); updateQuest(); resetLooks(); refreshLooks(false); writeSave();
 }
 export function travel(i) {
   const ld = $('loading'); $('loadmsg').textContent = 'Đang di chuyển tới ' + STORES[i].name + '…'; ld.style.display = 'flex'; ld.style.opacity = 1;
@@ -32,8 +33,12 @@ export function updateCamera(dt) {
   camera.lookAt(camT.x, .4, camT.z - .4);
 }
 export let lastT = performance.now(), saveT = 0;
+// Giới hạn 60 khung hình/giây: màn hình 90/120/144Hz không vẽ gấp đôi -> đỡ nóng máy, đỡ tốn pin
+const FRAME_MS = 1000 / 60; let nextT = 0;
 export function frame(now) {
   requestAnimationFrame(frame);
+  if (now < nextT - 1) return;
+  nextT = Math.max(nextT + FRAME_MS, now - FRAME_MS);
   const dt = Math.min(.05, (now - lastT) / 1000); lastT = now;
   tick(dt);
   renderer.render(scene, camera); updateLabels();
@@ -42,6 +47,7 @@ export function tick(dt) {
   advanceTime(dt);
   updatePlayer(dt); store.update(dt); playerInteract(dt); updateBoosts(dt); updateEvents(dt);
   updateFlights(dt); updateTweens(dt); updateParts(dt); updateQuest(dt); updateGuide(dt); updateCamera(dt); updateHUD(dt);
+  save.playSec = (save.playSec || 0) + dt;   // thời gian chơi (thống kê khi chinh phục)
   saveT += dt; if (saveT > 5) { saveT = 0; writeSave(); }
 }
 addEventListener('visibilitychange', () => { if (document.hidden && !resetting) writeSave(); });
@@ -80,8 +86,10 @@ export function applyThemeUI() {
 export function renderThemePicker() {
   const box = $('themeList'); if (!box) return; box.innerHTML = '';
   for (const t of GAME_CONFIG.themes) {
-    const b = document.createElement('button'); b.className = 'btn ' + (t.id === THEME.id ? '' : 'b'); b.textContent = t.icon + ' ' + t.name + (t.id === THEME.id ? ' ✓' : '');
-    b.onclick = () => { if (t.id === THEME.id) return; writeSave(); location.search = '?theme=' + t.id; }; box.appendChild(b);
+    const open = isUnlocked(t.id), pv = prevTheme(t.id), b = document.createElement('button');
+    b.className = 'btn ' + (t.id === THEME.id ? '' : 'b') + (open ? '' : ' lock');
+    b.textContent = (open ? t.icon : '🔒') + ' ' + t.name + (conquered(t.id) ? ' 🏆' : '') + (t.id === THEME.id ? ' ✓' : '') + (open ? '' : ` – chinh phục ${pv.name} để mở`);
+    b.onclick = () => { if (t.id === THEME.id || !open) return; writeSave(); location.search = '?theme=' + t.id; }; box.appendChild(b);
   }
 }
 // Khởi động game (gọi từ src/main.js sau khi theme đã defineTheme)

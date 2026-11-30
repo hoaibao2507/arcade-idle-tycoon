@@ -11,47 +11,93 @@ export const HG = {
   brim: new THREE.CylinderGeometry(.2, .2, .03, 16), chef: new THREE.CylinderGeometry(.2, .17, .26, 14), puff: new THREE.SphereGeometry(.24, 14, 10),
   top: new THREE.CylinderGeometry(.19, .19, .34, 16), topBrim: new THREE.CylinderGeometry(.3, .3, .03, 16),
   apron: new THREE.BoxGeometry(.36, .42, .04), tie: new THREE.BoxGeometry(.07, .28, .03), cheek: new THREE.SphereGeometry(.04, 8, 6),
+  pack: new THREE.BoxGeometry(.36, .42, .2), strap: new THREE.BoxGeometry(.05, .4, .02), badge: new THREE.CylinderGeometry(.045, .045, .02, 10),
 };
+/* Mỗi bộ phận cử động cùng nhau (chân+giày, thân+tạp dề+cà vạt, đầu+mắt+tóc/mũ) là MỘT mesh tô màu theo đỉnh
+   (vertex color) -> mỗi nhân vật vẽ ~10 lần thay vì ~17, hình dáng & màu y hệt bản ghép từng khối. */
+const HMAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .78 });
+const _M4 = new THREE.Matrix4(), _Q = new THREE.Quaternion(), _E = new THREE.Euler(), _S = new THREE.Vector3(), _T = new THREE.Vector3();
+// p: [geometry, x, y, z, rx, sx, sy, sz] -> geometry không index đã đặt đúng vị trí
+function placed([g, x = 0, y = 0, z = 0, rx = 0, sx = 1, sy = 1, sz = 1]) {
+  const o = g.index ? g.toNonIndexed() : g.clone(); o.deleteAttribute('uv');
+  _M4.compose(_T.set(x, y, z), _Q.setFromEuler(_E.set(rx, 0, 0)), _S.set(sx, sy, sz)); o.applyMatrix4(_M4); return o;
+}
+// khuôn: gộp các phần, nhớ số đỉnh từng phần để tô màu
+function tpl(parts) {
+  const gs = parts.map(placed), n = gs.reduce((a, g) => a + g.attributes.position.count, 0), P = new Float32Array(n * 3), N = new Float32Array(n * 3), counts = [];
+  let k = 0; for (const g of gs) { const c = g.attributes.position.count; P.set(g.attributes.position.array, k * 3); N.set(g.attributes.normal.array, k * 3); counts.push(c); k += c; g.dispose(); }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(N, 3)); geo.computeBoundingSphere();
+  return { geo, counts, n };
+}
+let TPL = null;
+function templates() {
+  if (TPL) return TPL;
+  const eyes = [[HG.eye, -.085, .03, .215], [HG.eye, .085, .03, .215]];
+  const hats = {
+    hair: [[HG.hair, 0, .02, -.01, -.3]],
+    cap: [[HG.capTop, 0, .03, 0], [HG.brim, 0, .05, .17, 0, 1, 1, 1.1]],
+    chef: [[HG.chef, 0, .3, 0], [HG.puff, 0, .46, 0, 0, 1, .7, 1]],
+    chef2: [[HG.chef, 0, .38, 0, 0, 1.08, 1.6, 1.08], [HG.puff, 0, .62, 0, 0, 1.15, .85, 1.15]],   // mũ bếp trưởng cao
+    top: [[HG.top, 0, .36, 0], [HG.topBrim, 0, .2, 0]],
+    none: [],
+  };
+  TPL = { leg: tpl([[HG.leg, 0, -.2, 0], [HG.shoe, 0, -.43, .04]]), body: {}, head: {} };
+  TPL.packs = [null, [HG.pack, 0, .95, -.27, 0, .85, .85, .8], [HG.pack, 0, .98, -.3], [HG.pack, 0, 1.0, -.31, 0, 1.08, 1.08, 1.08]];
+  for (const k in hats) TPL.head[k] = tpl([[HG.head], ...eyes, ...hats[k]]);
+  return TPL;
+}
+const _C = new THREE.Color();
+// gán khuôn + màu cho 1 mesh (dùng lại mảng màu nếu cùng khuôn)
+function paint(m, t, colors) {
+  let g = m.geometry;
+  if (!g || g.userData.tpl !== t) {
+    if (g && g.userData.tpl) g.dispose();
+    g = new THREE.BufferGeometry(); g.setAttribute('position', t.geo.attributes.position); g.setAttribute('normal', t.geo.attributes.normal);
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(t.n * 3), 3)); g.boundingSphere = t.geo.boundingSphere; g.userData.tpl = t; m.geometry = g;
+  }
+  const a = g.attributes.color.array; let k = 0;
+  t.counts.forEach((c, i) => { _C.set(colors[i]); for (let j = 0; j < c; j++, k++) { a[k * 3] = _C.r; a[k * 3 + 1] = _C.g; a[k * 3 + 2] = _C.b; } });
+  g.attributes.color.needsUpdate = true;
+}
 export function buildHuman() {
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
-  const M = g => { const m = new THREE.Mesh(g, mat('#ffffff')); m.castShadow = true; return m; };
-  const h = { root, body, legs: [], arms: [], hands: [], legM: [], shoeM: [], armM: [], phase: Math.random() * 6, carry: 0, sit: 0, seed: Math.random() * 10 };
+  const VM = () => { const m = new THREE.Mesh(undefined, HMAT); m.castShadow = true; m.receiveShadow = false; return m; };
+  const h = { root, body, legs: [], arms: [], hands: [], legM: [], armM: [], phase: Math.random() * 6, carry: 0, sit: 0, seed: Math.random() * 10 };
   for (const s of [-1, 1]) {
     const p = new THREE.Group(); p.position.set(.11 * s, .5, 0);
-    const l = M(HG.leg); l.position.y = -.2; const sh = M(HG.shoe); sh.position.set(0, -.43, .04);
-    p.add(l, sh); body.add(p); h.legs.push(p); h.legM.push(l); h.shoeM.push(sh);
+    const l = VM(); p.add(l); body.add(p); h.legs.push(p); h.legM.push(l);
   }
-  h.torso = M(HG.torso); h.torso.position.y = .9; h.torso.scale.set(1, 1, .8); body.add(h.torso);
-  h.apron = M(HG.apron); h.apron.position.set(0, .78, .185); body.add(h.apron);
-  h.tie = M(HG.tie); h.tie.position.set(0, 1.0, .19); body.add(h.tie);
+  h.bodyM = VM(); body.add(h.bodyM);
   const head = new THREE.Group(); head.position.y = 1.4; body.add(head); h.head = head;
-  h.headM = M(HG.head); head.add(h.headM);
-  for (const s of [-1, 1]) {
-    const e = new THREE.Mesh(HG.eye, mat('#222222')); e.position.set(.085 * s, .03, .215); head.add(e);
-    const c = new THREE.Mesh(HG.cheek, mat('#ff9a9a', { op: .55 })); c.position.set(.14 * s, -.05, .18); head.add(c);
-  }
-  h.hair = M(HG.hair); h.hair.position.set(0, .02, -.01); h.hair.rotation.x = -.3; head.add(h.hair);
-  h.cap = new THREE.Group(); const ct = M(HG.capTop); ct.position.y = .03; const br = M(HG.brim); br.position.set(0, .05, .17); br.scale.set(1, 1, 1.1); h.cap.add(ct, br); h.capParts = [ct, br]; head.add(h.cap);
-  h.chef = new THREE.Group(); const cb = M(HG.chef); cb.position.y = .3; const cp = M(HG.puff); cp.position.y = .46; cp.scale.set(1, .7, 1); h.chef.add(cb, cp); h.chefParts = [cb, cp]; head.add(h.chef);
-  h.topHat = new THREE.Group(); const tt = M(HG.top); tt.position.y = .36; const tb = M(HG.topBrim); tb.position.y = .2; h.topHat.add(tt, tb); h.topParts = [tt, tb]; head.add(h.topHat);
+  h.headM = VM(); head.add(h.headM);
+  for (const s of [-1, 1]) { const c = new THREE.Mesh(HG.cheek, mat('#ff9a9a', { op: .55 })); c.position.set(.14 * s, -.05, .18); head.add(c); }
   for (const s of [-1, 1]) {
     const p = new THREE.Group(); p.position.set(.3 * s, 1.1, 0);
-    const a = M(HG.arm); a.position.y = -.19; const hd = M(HG.hand); hd.position.y = -.4;
+    const a = new THREE.Mesh(HG.arm, mat('#ffffff')); a.castShadow = true; a.position.y = -.19;
+    const hd = new THREE.Mesh(HG.hand, mat('#ffffff')); hd.castShadow = true; hd.position.y = -.4;
     p.add(a, hd); body.add(p); h.arms.push(p); h.armM.push(a); h.hands.push(hd);
   }
   h.stack = new THREE.Group(); h.stack.position.set(0, .93, .4); body.add(h.stack);
   return h;
 }
+// thân: áo (+ tạp dề, cà vạt/khăn cổ, huy hiệu, balo) – khuôn tạo khi cần theo tổ hợp
+function bodyTpl(ap, ti, ba, pk) {
+  const T = templates(), key = `${ap}${ti}${ba}${pk}`;
+  return T.body[key] || (T.body[key] = tpl([[HG.torso, 0, .9, 0, 0, 1, 1, .8], ...(ap ? [[HG.apron, 0, .78, .185]] : []), ...(ti ? [[HG.tie, 0, 1.0, .19]] : []),
+    ...(ba ? [[HG.badge, -.11, 1.07, .2, PI / 2]] : []), ...(pk ? [T.packs[pk], [HG.strap, -.12, 1.0, .175], [HG.strap, .12, 1.0, .175]] : [])]));
+}
+const PACK_COL = [null, '#8d6e63', '#1e88e5', '#ffc400'];
 export function dress(h, o) {
-  const skin = mat(o.skin), shirt = mat(o.shirt), pants = mat(o.pants);
-  h.legM.forEach(m => m.material = pants); h.shoeM.forEach(m => m.material = mat(o.shoe || '#2b2b2b'));
-  h.torso.material = shirt; h.armM.forEach(m => m.material = shirt); h.hands.forEach(m => m.material = skin); h.headM.material = skin;
-  h.apron.visible = !!o.apron; h.apron.material = mat(o.apron || '#ffffff');
-  h.tie.visible = !!o.tie; if (o.tie) h.tie.material = mat(o.tie);
-  h.hair.visible = o.hat === 'hair'; h.hair.material = mat(o.hairColor || '#3b2416');
-  h.cap.visible = o.hat === 'cap'; h.capParts.forEach(m => m.material = mat(o.hatColor || '#2980b9'));
-  h.chef.visible = o.hat === 'chef'; h.chefParts.forEach(m => m.material = mat('#ffffff'));
-  h.topHat.visible = o.hat === 'top'; h.topParts.forEach(m => m.material = mat(o.hatColor || '#222222'));
+  const T = templates(), shirt = o.shirt, skin = o.skin;
+  h.legM.forEach(m => paint(m, T.leg, [o.pants, o.shoe || '#2b2b2b']));
+  const ap = o.apron ? 1 : 0, ti = o.tie ? 1 : 0, ba = o.badge ? 1 : 0, pk = Math.min(3, o.pack | 0), bc = [shirt];
+  if (ap) bc.push(o.apron === true ? '#ffffff' : (o.apron || '#ffffff')); if (ti) bc.push(o.tie); if (ba) bc.push('#ffc400');
+  if (pk) bc.push(PACK_COL[pk], '#4e342e', '#4e342e');
+  paint(h.bodyM, bodyTpl(ap, ti, ba, pk), bc);
+  const hat = ['hair', 'cap', 'chef', 'chef2', 'top'].includes(o.hat) ? o.hat : 'none';
+  const hc = hat === 'hair' ? [o.hairColor || '#3b2416'] : hat === 'cap' ? [o.hatColor || '#2980b9', o.hatColor || '#2980b9'] : hat === 'chef' || hat === 'chef2' ? ['#ffffff', '#ffffff'] : hat === 'top' ? [o.hatColor || '#222222', o.hatColor || '#222222'] : [];
+  paint(h.headM, T.head[hat], [skin, '#222222', '#222222', ...hc]);
+  const sm = mat(shirt), km = mat(skin); h.armM.forEach(m => m.material = sm); h.hands.forEach(m => m.material = km);
   h.hands.forEach(m => m.scale.setScalar(1)); h.root.scale.setScalar(o.scale || 1); h.root.rotation.set(0, 0, 0); h.sit = 0; h.carry = 0;
 }
 export function animHuman(h, dt, spd, carry, mode = 'walk') {
