@@ -7,7 +7,7 @@
    Thêm file mới vào src/ thì nên thêm vào PRECACHE (không bắt buộc: file nào
    đã được tải lúc online cũng tự được lưu lại).
    ===================================================================== */
-const CACHE = 'arcade-idle-v4';
+const CACHE = 'arcade-idle-v5';
 const THREE = 'https://cdn.jsdelivr.net/npm/three@0.170.0/';
 
 const PRECACHE = [
@@ -70,8 +70,12 @@ async function fromCache(req) {
 }
 
 // Tải từ mạng, đồng thời lưu một bản vào cache (giữ service worker sống tới khi lưu xong)
-function fetchAndSave(e) {
-  const net = fetch(e.request).then(res => [res, res.clone()]);
+// revalidate: hỏi lại server (bỏ qua bộ nhớ đệm HTTP của trình duyệt – GitHub Pages để max-age 10 phút),
+// file không đổi thì server chỉ trả 304 rất nhẹ -> bản mới hiện ra ngay khi vừa deploy
+function fetchAndSave(e, revalidate) {
+  const r = e.request;
+  const req = !revalidate ? r : r.mode === 'navigate' ? new Request(r.url, { cache: 'no-cache', credentials: 'same-origin' }) : new Request(r, { cache: 'no-cache' });
+  const net = fetch(req).then(res => [res, res.clone()]);
   e.waitUntil(net.then(([, copy]) => put(e.request, copy)).catch(() => {}));
   return net.then(([res]) => res);
 }
@@ -79,7 +83,7 @@ function fetchAndSave(e) {
 // Mạng trước; mạng chậm quá 4s mà đã có bản lưu thì dùng bản lưu
 async function networkFirst(e) {
   const req = e.request;
-  const net = fetchAndSave(e);
+  const net = fetchAndSave(e, true);
   net.catch(() => {});
   const slow = new Promise(r => setTimeout(r, 4000)).then(() => fromCache(req));
   try {
