@@ -4,9 +4,15 @@ Game arcade-idle 3D chạy trên trình duyệt (Three.js), là **web tĩnh**: k
 không bước build. Code chia thành **engine** (luật chơi chung) và **theme** (nội dung từng chủ đề).
 
 Vòng chơi chung: **máy sản xuất → bê hàng ra quầy → đứng tính tiền → thu tiền → mở khóa / nâng cấp →
-mở rộng mặt bằng → thuê người để tự động hóa → mở chi nhánh mới**.
+mở rộng mặt bằng → thuê người để tự động hóa → lên giai đoạn mới / mở chi nhánh mới**.
 
-Theme có sẵn: 🍕 **Pizza** (4 cửa hàng) và ☕ **Cà phê** (2 cửa hàng). Đổi trong ⚙️ Cài đặt hoặc mở `/?theme=coffee`.
+Theme có sẵn: 🍕 **Pizza** (1 nhà hàng lớn dần qua 5 giai đoạn) và 🛋️ **Xưởng Nội Thất** (3 xưởng). Đổi trong ⚙️ Cài đặt hoặc mở `/?theme=furniture`.
+
+Mỗi theme có cách chơi riêng:
+- **Pizza**: lò nướng ra bánh → mang ra quầy, khách xếp hàng gọi món, ngồi ăn, dọn bàn. Không có chi nhánh: từ
+  **Tiệm Pizza Nhỏ** (mặt bằng x -5..5) lớn dần thành **Tiệm Pizza → Pizzeria → Nhà Hàng Pizza (có Drive-Thru) → Đại Nhà Hàng (phòng VIP)**;
+  mỗi giai đoạn mở thêm một khu và đổi toàn bộ diện mạo (sàn, tường, biển hiệu, mái hiên, cửa sổ, đèn, thảm, cột, bàn ghế).
+- **Nội thất**: chuỗi sản xuất nhiều tầng. Bãi gỗ → máy cưa (ván) / máy tiện (chân gỗ) / buồng sơn (ván sơn) → **bàn lắp ráp** ghép nhiều linh kiện theo công thức (ghế, kệ sách, sofa, giường, tủ) → bày lên **bục trưng bày**; khách đi xem từng bục, tự lấy món ưng ý rồi mang ra quầy trả tiền. Không có bàn ăn / dọn dẹp.
 
 ---
 
@@ -67,7 +73,7 @@ src/
     characters.js        nhân vật low-poly + hoạt ảnh
     nav.js               lưới tìm đường A*
     labels.js            nhãn HTML nổi (bong bóng gọi món, tag "ĐẦY"…)
-    models.js            model dựng sẵn: machine / display / workbench, quầy, booth, bàn, xe…
+    models.js            model dựng sẵn: machine / display / workbench / assembly, bục trưng bày, quầy, booth, bàn, xe…
     zones.js             ô tương tác + ô mua vẽ trên sàn (FloorTile, UnlockZone)
     areas.js             khu mở rộng mặt bằng (rào công trường)
     entities.js          Producer / Converter / Consumer / Table / TrashCan / Pad / AreaEnt
@@ -81,7 +87,7 @@ src/
     game.js              vòng lặp, chuyển cửa hàng, khởi động
   themes/
     pizza/theme.js       theme Pizza (có model lò nướng tự viết)
-    coffee/theme.js      theme Cà phê (chỉ dùng model có sẵn)
+    furniture/theme.js   theme Nội thất (chuỗi nhiều tầng, bàn lắp ráp, phòng trưng bày)
 tools/dev-server.ps1     server tĩnh cho Windows (không cần cài gì)
 vercel.json, .github/workflows/pages.yml   cấu hình deploy
 ```
@@ -104,7 +110,17 @@ Quy ước code: mỗi file là một ES module, `import` rõ ràng những gì 
   2. Thuê **thu ngân** cho từng quầy.
   3. Thuê **nhân viên** để tự tiếp hàng và dọn bàn.
   4. Thuê **quản lý** để tự gom tiền.
-- **Mỗi chi nhánh có vạch đích.** Bấm thanh % trên HUD để xem danh sách mục tiêu: xây đủ mọi thứ · nâng cấp tối đa
+- **Cửa hàng theo giai đoạn** (store có `stages` + `plan`, xem mục bên dưới). Một cửa hàng duy nhất lớn dần:
+  - Ô mua / ô nâng cấp **không hiện hết cùng lúc**: chỉ 2 bước kế tiếp trong `plan` hiện ô trên sàn, làm xong mới hiện bước sau.
+  - Hết các bước của giai đoạn thì hiện ô vàng **"Nâng cấp: <giai đoạn mới>"** (có thể cần ★). Mua xong: mở khu mở rộng của
+    giai đoạn đó, tường dời ra, cửa hàng **đổi diện mạo**; bàn ăn đổi kiểu theo giai đoạn.
+  - Nâng cấp bản thân / nhân sự (bảng ở Khu Nâng cấp, Phòng Nhân sự) mở thêm cấp theo giai đoạn.
+  - Bước cuối `finish`: đủ nhân viên, quản lý và sao `starReq` thì hiện ô 🏆 Hoàn thành.
+  - Thanh tiến độ trên HUD hiện tên + tiến độ của giai đoạn hiện tại; bấm để xem danh sách bước. Không có bản đồ chi nhánh.
+- **Nâng cấp đổi hình dáng.** Mỗi cấp của máy/quầy thêm chi tiết mới chứ không chỉ đổi màu (`tiers()` trong `models.js`):
+  máy tủ có đèn hộp → nắp inox + dải LED → vương miện vàng; quầy bán có kính chắn + bảng menu → mặt đá + đèn thả → bảng
+  menu LED + viền vàng; lò pizza (theme) đi từ lò gạch → lò vòm → vòm khảm gạch men → vòm đồng viền vàng.
+- **Mỗi chi nhánh có vạch đích** (theme nhiều cửa hàng, không dùng `stages`). Bấm thanh % trên HUD để xem danh sách mục tiêu: xây đủ mọi thứ · nâng cấp tối đa
   máy & quầy · thu ngân mọi quầy · đủ nhân viên (`staffReq` của store, mặc định `BAL.staffReq` = 2) · có quản lý gom tiền
   · đủ sao `starReq`. Đạt hết thì ô 🔑 hiện ra, trả tiền là **về đích** và mở chi nhánh tiếp theo.
 - **Chi nhánh đã về đích tự vận hành hoàn toàn.** Không còn nhiệm vụ, sự kiện, vật phẩm bổ trợ hay popup danh tiếng;
@@ -117,7 +133,7 @@ Quy ước code: mỗi file là một ES module, `import` rõ ràng những gì 
   xong sự kiện, nhận thử thách ngày. Mỗi sao: thưởng tiền, +6% giá bán, khách đến nhanh hơn, **mở máy/món mới**
   (entity có `star: N` – trước đó hiện ô khóa "Cần ★N" trên sàn) và **mở sự kiện mới**. Bấm thanh sao trên HUD để xem
   lộ trình phần thưởng. Ngưỡng XP chỉnh ở `BAL.rep.stars`.
-- **Sự kiện ngẫu nhiên** – `events.js`. Mỗi ~70–110 giây một sự kiện có giờ hạn hiện ở khung cam giữa màn hình;
+- **Sự kiện ngẫu nhiên** – `events.js`. Mỗi ~160–260 giây (lần đầu sau ~2 phút) một sự kiện có giờ hạn hiện ở khung cam giữa màn hình;
   mũi tên chỉ đường ưu tiên mục tiêu sự kiện:
 
   | k | Mở ở | Người chơi làm gì |
@@ -129,6 +145,8 @@ Quy ước code: mỗi file là một ES module, `import` rõ ràng những gì 
   | `critic` | ★2 | Nhà phê bình chen hàng, phục vụ kịp → trả x3 và +40⭐ |
 
   Theme đổi tên/biểu tượng: `events: { party: { name: 'Tiệc sinh nhật', icon: '🎂' } }`.
+  Thêm tuỳ chọn: `goalMul` (nhân độ khó của `rush` / `party`), `desc(n, tên món)`, và `party.model: () => ({ g, top })`
+  để tự dựng chỗ nhận hàng (vd pallet gỗ thay cho bàn tiệc).
 - **Thử thách hằng ngày** (nút 📅) – 3 mục tiêu đổi theo ngày + rương thưởng khi nhận đủ cả 3.
   Sự kiện và danh tiếng chỉ chạy ở chi nhánh **chưa** về đích.
 
@@ -136,7 +154,7 @@ Quy ước code: mỗi file là một ES module, `import` rõ ràng những gì 
 
 ## Tạo theme mới
 
-1. Copy `src/themes/coffee` thành `src/themes/<id>`.
+1. Copy `src/themes/pizza` (hoặc `furniture`) thành `src/themes/<id>`.
 2. Sửa `theme.js`: `id`, `strings`, `items`, `stations`, `stores`.
 3. Thêm `{ id, name, icon }` vào `src/config.js`.
 4. Mở `/?theme=<id>`. Nếu khai báo sai, màn hình chờ và Console báo lỗi cụ thể.
@@ -169,17 +187,19 @@ trash:   { name: 'Ly bẩn' },   // item có sẵn "trash" / "bill" có thể gh
 |---|---|---|
 | `producer` | tự sinh `item` theo chu kỳ | `item`, `model`, `lv: { max, iv[], cap[], base }` |
 | `converter` | `input` → `output` | `input`, `output`, `model`, `lv`, `inCap` |
-| `consumer` | quầy bán | có sẵn `counter` (khách đi bộ), `drive` (ô tô), `dock` (xe máy) |
+| `assembler` | lắp ráp: đủ mọi nguyên liệu theo `recipe` mới làm ra `output` | `recipe: { ván: 2, chân: 1 }`, `output`, `lv` (model mặc định: bàn lắp ráp) |
+| `consumer` | quầy bán | có sẵn `counter` (khách đi bộ), `drive` (ô tô), `dock` (xe máy), `showroom` (phòng trưng bày) |
 | `table` / `trash` / `pad` | bàn, thùng rác, ô nâng cấp | có sẵn `table`, `trash`, `padP`, `padHR` |
 | `area` | khu mở rộng mặt bằng | có sẵn `area` |
 
 `model` có 2 cách:
-- Dựng sẵn: `{ type: 'machine' | 'display' | 'workbench', color, label, item }`.
+- Dựng sẵn: `{ type: 'machine' | 'display' | 'workbench' | 'assembly', color, label, item }`.
 - Tự viết: `(def, station) => ({ g, bar: progressBar(g, y), setLevel(l), tick?(t, full) })`.
 
 ### `stores`
 
-Bản đồ: `x` từ trái sang phải (mặt bằng gốc -10..10), `z` từ trong ra ngoài (-8 là tường sau, 7 là mặt tiền).
+Bản đồ: `x` từ trái sang phải (mặt bằng gốc -10..10, đổi bằng `base: [x0, x1]`), `z` từ trong ra ngoài (-8 là tường sau, 7 là mặt tiền).
+Tường và sàn dựng theo phần mặt bằng **đang mở** (base + các khu đã mua); khu chưa mua là bãi đất rào công trường bên ngoài.
 
 ```js
 {
@@ -193,6 +213,25 @@ Bản đồ: `x` từ trái sang phải (mặt bằng gốc -10..10), `z` từ t
 }
 ```
 
+**Cửa hàng theo giai đoạn** (một cửa hàng duy nhất, như theme pizza):
+```js
+{
+  base: [-5, 5],                                   // mặt bằng lúc đầu
+  stages: [                                        // giai đoạn 0 là lúc bắt đầu
+    { name: 'Tiệm Nhỏ', icon: '🏠', look: { ... } },
+    { name: 'Tiệm Pizza', icon: '🍕', star: 1, cost: 500, areas: ['wingR'], text: 'mô tả khi lên giai đoạn', at: [x, z], look: { ... } },
+  ],
+  plan: ['t1', 'padP', 'lv:oven1', 'cash:counter', 'stage', 'soda', 'lv:oven1', …, 'finish'],
+  ents: [ …, { id: 'wingR', k: 'area', rect: [5, -8, 10, 7] }, … ],   // khu mở rộng không cần cost: giai đoạn mở nó
+}
+```
+- `plan`: `'id'` mở entity · `'lv:id'` nâng 1 cấp (viết nhiều lần = nhiều cấp) · `'cash:id'` thuê thu ngân · `'stage'` lên giai đoạn kế ·
+  `'finish'` hoàn thành. Số bước `'stage'` = số giai đoạn − 1.
+- `look` (mọi trường đều tuỳ chọn, giai đoạn sau ghi đè): `floor: [c1, c2]`, `floorStyle: 'tile' | 'wood' | 'marble' | 'check'`,
+  `wall`, `trim`, `wainscot` (ốp chân tường), `wallH`, `sign`, `signStyle: 'plain' | 'board' | 'neon' | 'grand'`, `signColor`, `neon`,
+  `windows: 0 | 1 | 2`, `awning` (màu mái hiên), `lights` (đèn tường), `plants` (số chậu cây), `bigPlants`, `planters`, `lamps`,
+  `carpet` (thảm đỏ + cột chắn), `pillars` (màu cột mặt tiền), `flags`, `grandDoor`, `doorW`, `table: 0..3` (kiểu bàn ăn).
+
 | Trường entity | Ý nghĩa |
 |---|---|
 | `id`, `k`, `x`, `z`, `rot` | mã, loại trạm, vị trí, hướng |
@@ -202,6 +241,8 @@ Bản đồ: `x` từ trái sang phải (mặt bằng gốc -10..10), `z` từ t
 | `money`, `hire`, `hireCost` | chỗ tiền rơi, ô thuê thu ngân |
 | `tables`, `dine`, `vip`, `mult` | bàn của quầy, tỉ lệ ngồi ăn, VIP |
 | `lane: { x, stop }` | làn xe (drive / dock) |
+| `displays: [[x, z, hướng], …]` | (chỉ `showroom`) một bục trưng bày cho mỗi món trong `acc`; hướng `back`/`front`/`left`/`right` là phía đặt ô bỏ hàng (mặc định `back`) |
+| `recipe` | (assembler) ghi đè công thức của loại trạm cho riêng entity này |
 | `rect: [x0,z0,x1,z1]` | (chỉ `k: 'area'`) vùng được mở rộng |
 | `star` | cần đạt ★N danh tiếng mới mua được (không chen vào thứ tự mở khóa thường; đủ sao là mua được ngay) |
 | `name`, `icon` | tên / biểu tượng riêng |
@@ -229,6 +270,7 @@ Bản đồ: `x` từ trái sang phải (mặt bằng gốc -10..10), `z` từ t
 - `complete`
 - `expand`
 - `star` (n) – đạt ★n danh tiếng
+- `stage` (n) – cửa hàng lên giai đoạn n (cửa hàng theo giai đoạn)
 - `event` (n) – hoàn thành n sự kiện ngẫu nhiên
 - `happy` (n) – phục vụ n khách hài lòng 😍
 

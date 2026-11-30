@@ -1,12 +1,12 @@
 import { $, fmt, RNG, Sfx } from './core.js';
-import { BAL, entIcon, entName, repMul, starOf, storeMult, STORES } from './data.js';
+import { BAL, entIcon, entName, isStaged, repMul, starOf, stepDone, storeMult, STORES } from './data.js';
 import { EVENTS } from './events.js';
 import { store } from './game.js';
 import { P } from './player.js';
 import { goalParts, save, storeState, writeSave } from './save.js';
 import { confetti } from './stack.js';
 import { floatText } from './labels.js';
-import { bumpCash, closeMsg, showModal, showMsg, toast } from './systems.js';
+import { bumpCash, closeMsg, showModal, showMsg, stageInfo, toast } from './systems.js';
 /* =====================================================================
    META: DANH TIẾNG ⭐ · THỬ THÁCH HẰNG NGÀY · NHIỆM VỤ VÔ TẬN
    ---------------------------------------------------------------------
@@ -19,7 +19,7 @@ import { bumpCash, closeMsg, showModal, showMsg, toast } from './systems.js';
    ===================================================================== */
 export const MAX_STAR = () => BAL.rep.stars.length;
 // sao "đích" của chi nhánh: starReq, hoặc sao cao nhất mà máy móc cần; không khai báo thì tối đa
-export const goalStar = si => { const d = STORES[si]; return Math.min(MAX_STAR(), Math.max(d.starReq || 0, ...d.ents.map(e => e.star || 0)) || MAX_STAR()); };
+export const goalStar = si => { const d = STORES[si]; return Math.min(MAX_STAR(), Math.max(d.starReq || 0, ...d.ents.map(e => e.star || 0), ...(d.stages || []).map(g => g.star || 0)) || MAX_STAR()); };
 export const starXP = s => s <= 0 ? 0 : BAL.rep.stars[Math.min(s, MAX_STAR()) - 1];
 
 /* ---------- Danh tiếng ---------- */
@@ -37,7 +37,8 @@ export function starPerks(si, s) {
   const d = STORES[si], out = [];
   for (const e of d.ents) if (e.star === s) out.push(`${entIcon(e)} Mở khóa <b>${entName(e)}</b>`);
   for (const ev of EVENTS) if (ev.star === s) out.push(`${ev.icon} Sự kiện mới: <b>${ev.name}</b>`);
-  if (d.starReq === s) out.push(si === STORES.length - 1 ? '🏆 Đủ điều kiện hoàn thành chuỗi' : '🔑 Đủ điều kiện mở chi nhánh mới');
+  for (const g of (d.stages || [])) if (g.star === s) out.push(`${g.icon || '🏗️'} Đủ điều kiện nâng cấp thành <b>${g.name}</b>`);
+  if (d.starReq === s) out.push(isStaged(d) ? '🏆 Đủ điều kiện hoàn thành' : si === STORES.length - 1 ? '🏆 Đủ điều kiện hoàn thành chuỗi' : '🔑 Đủ điều kiện mở chi nhánh mới');
   out.push(`💰 Giá bán x${repMul(s).toFixed(2)} · khách tới nhanh hơn`);
   return out;
 }
@@ -86,8 +87,33 @@ export function goalList(si) {
   L.push({ icon: last ? '🏆' : '🔑', text: last ? 'Hoàn thành chuỗi cửa hàng' : `Mở chi nhánh: ${STORES[si + 1].name}`, v: [st.done ? 1 : 0, 1] });
   return L.filter(g => g.v[1] > 0);
 }
+// danh sách bước của giai đoạn hiện tại (cửa hàng theo giai đoạn)
+function stageGoals(S) {
+  const g = stageInfo(S), d = S.def, E = id => d.ents.find(e => e.id === id), st = S.st, L = [];
+  for (const x of g.steps) {
+    const e = E(x.id), ok = stepDone(x, st) ? 1 : 0;
+    if (x.kind === 'ent') L.push({ icon: entIcon(e), text: 'Mở ' + entName(e), v: [ok, 1] });
+    else if (x.kind === 'lv') L.push({ icon: '⬆️', text: `${entName(e)} lên Lv${x.n + 1}`, v: [ok, 1] });
+    else if (x.kind === 'cash') L.push({ icon: '💁', text: 'Thu ngân cho ' + entName(e), v: [ok, 1] });
+    else if (x.kind === 'stage') { const sg = d.stages[x.n]; L.push({ icon: sg.icon || '🏗️', text: `Nâng cấp thành <b>${sg.name}</b>` + (sg.star ? ` (cần ★${sg.star})` : ''), v: [ok, 1] }); }
+    else {
+      const p = goalParts(S.si), req = d.starReq || 0;
+      L.push({ icon: '🧑‍🍳', text: 'Nhân viên tự tiếp hàng, dọn bàn', v: p.staff }, { icon: '🕴️', text: 'Quản lý tự gom tiền', v: p.mgr });
+      if (req) L.push({ icon: '⭐', text: `Danh tiếng ★${req}`, v: [Math.min(req, starOf(st.rep)), req] });
+      L.push({ icon: '🏆', text: 'Hoàn thành', v: [ok, 1] });
+    }
+  }
+  return L;
+}
 export function openGoals() {
   const S = store, done = S.st.done;
+  if (isStaged(S.def)) {
+    const g = stageInfo(S);
+    $('goalTitle').textContent = `${g.icon} ${g.name} · Giai đoạn ${g.s + 1}/${g.n}`;
+    $('goalSub').innerHTML = done ? '✅ Cửa hàng đã hoàn thành và tự vận hành hoàn toàn!' : 'Làm lần lượt các bước bên dưới – ô mua trên sàn chỉ hiện cho bước kế tiếp.';
+    $('goalList').innerHTML = stageGoals(S).map(x => { const ok = x.v[0] >= x.v[1]; return `<div class="ur ${ok ? 'ok' : ''}"><div class="ui">${ok ? '✅' : x.icon}</div><div class="um"><div class="un">${x.text}</div><div class="qp"><div class="pb"><i style="width:${x.v[0] / x.v[1] * 100}%"></i></div><span class="qn">${x.v[0]}/${x.v[1]}</span></div></div></div>`; }).join('');
+    showModal('mGoal'); return;
+  }
   $('goalTitle').textContent = `${S.def.icon} ${S.def.name}`;
   $('goalSub').innerHTML = done ? '✅ Chi nhánh đã về đích và <b>tự vận hành hoàn toàn</b> – tiền vẫn tự chảy về (cả khi offline). Không cần làm gì thêm ở đây!'
     : 'Hoàn thành mọi mục bên dưới để chi nhánh <b>tự chạy hoàn toàn</b> và mở chi nhánh tiếp theo.';

@@ -41,9 +41,40 @@ export const BAL = {
   // Danh tiếng: XP cần để đạt ★1..★5; mỗi sao +priceStep giá bán, khách đến nhanh hơn spawnStep
   rep: { stars: [40, 150, 380, 800, 1500], priceStep: .06, spawnStep: .04, reward: 60, quest: 3, happy: 2, ok: 1 },
   // Sự kiện ngẫu nhiên: lần đầu sau `first` giây, sau đó mỗi `every` giây (ngẫu nhiên trong khoảng)
-  event: { first: 45, every: [70, 110], minUnlocked: 2 },
+  event: { first: 120, every: [160, 260], minUnlocked: 2 },
   staffReq: 2,                                     // số nhân viên phục vụ cần có để chi nhánh "tự động hoàn toàn" (store.staffReq ghi đè)
 };
+/* ---------- Cửa hàng theo GIAI ĐOẠN (store.stages + store.plan) ----------
+   Một cửa hàng duy nhất lớn dần: plan là danh sách bước theo đúng thứ tự, chỉ vài bước kế tiếp hiện ô trên sàn.
+     'id'        mở khóa entity           'lv:id'   nâng entity lên 1 cấp (ghi nhiều lần = nhiều cấp)
+     'cash:id'   thuê thu ngân cho quầy    'stage'   sửa sang cửa hàng lên giai đoạn kế tiếp (mở khu mở rộng + đổi diện mạo)
+     'finish'    hoàn thành (cần đủ nhân viên, quản lý, sao)                                                   */
+export const isStaged = d => !!(d && d.stages && d.plan);
+export function planSteps(d) {
+  if (d._steps) return d._steps;
+  const lv = {}; let seg = 0; const out = [];
+  for (const raw of d.plan) {
+    let kind = 'ent', id = raw, n = 0;
+    if (raw === 'stage') { kind = 'stage'; n = ++seg; id = 'stage'; }
+    else if (raw === 'finish') { kind = 'finish'; id = 'finish'; }
+    else if (raw.startsWith('lv:')) { kind = 'lv'; id = raw.slice(3); n = lv[id] = (lv[id] || 0) + 1; }
+    else if (raw.startsWith('cash:')) { kind = 'cash'; id = raw.slice(5); }
+    out.push({ kind, id, n, seg: kind === 'stage' ? n - 1 : seg, key: kind === 'ent' ? id : kind === 'lv' ? 'lv:' + id : kind === 'cash' ? 'cash:' + id : kind });
+  }
+  return (d._steps = out);
+}
+export function stepDone(s, st) {
+  switch (s.kind) {
+    case 'ent': return !!st.unlocked[s.id];
+    case 'lv': return (st.levels[s.id] || 0) >= s.n;
+    case 'cash': return !!st.cashiers[s.id];
+    case 'stage': return (st.stage || 0) >= s.n;
+    case 'finish': return !!st.done;
+  }
+  return false;
+}
+export const stageLook = (d, s) => Object.assign({ floor: d.floor, wall: d.wall, trim: d.trim, sign: d.sign }, (d.stages && d.stages[s] && d.stages[s].look) || {});
+
 export const starOf = xp => { let s = 0; for (const t of BAL.rep.stars) if (xp >= t) s++; return s; };
 export const repMul = s => 1 + BAL.rep.priceStep * s;
 export const playerCapAt = l => BAL.capTable[Math.min(BAL.capTable.length, l) - 1];
@@ -75,6 +106,7 @@ export const BUILTIN_ITEMS = {
    role:
      'producer'  – tự sinh item theo chu kỳ (cần: item ở entity, model)
      'converter' – nhận input -> xử lý -> output (cần: input, output, model)
+     'assembler' – lắp ráp nhiều nguyên liệu theo công thức (cần: recipe { item: số lượng }, output)
      'consumer'  – quầy bán cho khách (model: 'counter' | 'booth'; client: 'walker' | 'car' | 'bike')
      'table' | 'trash' | 'pad'  – bàn ăn, thùng rác, ô nâng cấp
    model của producer/converter có thể là:
@@ -88,6 +120,8 @@ export const BUILTIN_STATIONS = {
   counter: { role: 'consumer', model: 'counter', client: 'walker', name: 'Quầy bán', icon: '🧾', vipName: 'Quầy VIP', vipIcon: '👑', lv: LV_CONSUMER },
   drive: { role: 'consumer', model: 'booth', client: 'car', sign: 'DRIVE-THRU', name: 'Làn Drive-Thru', icon: '🚗', lv: { ...LV_CONSUMER, serve: [.45, .36, .28, .2], base: 130 } },
   dock: { role: 'consumer', model: 'booth', client: 'bike', sign: 'SHIPPER', name: 'Khu Shipper', icon: '🛵', lv: { ...LV_CONSUMER, serve: [.38, .3, .24, .18], cap: [8, 12, 16, 20], base: 130 } },
+  // phòng trưng bày: hàng bày trên bục (entity.displays), khách tự đi xem, lấy hàng rồi ra quầy trả tiền
+  showroom: { role: 'consumer', model: 'showroom', client: 'walker', name: 'Phòng trưng bày', icon: '🛋️', lv: { ...LV_CONSUMER, serve: [.42, .34, .27, .2], cap: [4, 6, 8, 10], base: 120 } },
   table: { role: 'table', name: 'Bàn ăn', icon: '🍽️', vipName: 'Bàn VIP', vipIcon: '🥂' },
   trash: { role: 'trash', name: 'Thùng rác', icon: '🗑️' },
   padP: { role: 'pad', name: 'Khu Nâng cấp', icon: '💪' },
@@ -149,6 +183,20 @@ export function genQuests(si) {
   return q;
 }
 
+// nhiệm vụ tự sinh cho cửa hàng theo giai đoạn: đi theo từng bước của plan
+export function genPlanQuests(si) {
+  const d = STORES[si], E = id => d.ents.find(e => e.id === id), q = [];
+  for (const x of planSteps(d)) {
+    const e = E(x.id);
+    if (x.kind === 'ent') q.push({ type: 'unlock', id: x.id, icon: entIcon(e), text: 'Mở khóa ' + entName(e) });
+    else if (x.kind === 'lv') q.push({ type: 'level', id: x.id, n: x.n, icon: '⬆️', text: `Nâng ${entName(e)} lên Lv${x.n + 1}` });
+    else if (x.kind === 'cash') q.push({ type: 'unlock', id: 'cash:' + x.id, icon: '💁', text: 'Thuê thu ngân cho ' + entName(e) });
+    else if (x.kind === 'stage') q.push({ type: 'stage', n: x.n, icon: d.stages[x.n].icon || '🏗️', text: 'Nâng cấp cửa hàng: ' + d.stages[x.n].name });
+    else q.push({ type: 'expand', icon: '🏆', text: STR('finalGoal'), r: 0 });
+  }
+  return q;
+}
+
 /* ---------- Kích hoạt theme: gộp dữ liệu theme với mặc định của engine ---------- */
 export function prepareTheme() {
   if (!THEME) throw new Error('Chưa có theme nào gọi defineTheme()');
@@ -165,7 +213,7 @@ export function prepareTheme() {
     STATIONS[k] = Object.assign({}, BUILTIN_STATIONS[k], (THEME.stations || {})[k]);
   LV = {}; for (const k in STATIONS) if (STATIONS[k].lv) LV[k] = STATIONS[k].lv;
   STORES = THEME.stores;
-  QUESTS = STORES.map((s, i) => (s.quests || genQuests(i)).map((q, j) => ({ ...q, r: q.r ?? Math.round(8 + j * 4) })));
+  QUESTS = STORES.map((s, i) => (s.quests || (isStaged(s) ? genPlanQuests(i) : genQuests(i))).map((q, j) => ({ ...q, r: q.r ?? Math.round(8 + j * 4) })));
   for (const b of (THEME.boosters || [])) { const o = BOOSTS.find(x => x.k === b.k); if (o) Object.assign(o, b); }
   for (const k in (THEME.events || {})) { const o = EVENTS.find(x => x.k === k); if (o) Object.assign(o, THEME.events[k]); }
   document.title = STR('pageTitle');
@@ -179,10 +227,21 @@ export function validateTheme() {
     if (st.role === 'producer' && !ITEM[e.item || st.item]) err.push(`Store ${si}: producer "${e.id}" thiếu item hợp lệ`);
     if (st.role === 'consumer') for (const t of (e.acc || [])) if (!ITEM[t]) err.push(`Store ${si}: "${e.id}" nhận item "${t}" chưa khai báo`);
     if (st.role === 'consumer' && !e.money) err.push(`Store ${si}: "${e.id}" thiếu vị trí money`);
-    if (st.role === 'area' && (!Array.isArray(e.rect) || e.rect.length !== 4 || !(e.cost > 0))) err.push(`Store ${si}: khu mở rộng "${e.id}" cần rect [x0,z0,x1,z1] và cost > 0`);
+    if (st.role === 'assembler') { const r = e.recipe || st.recipe, o = e.output || st.output; if (!r || !Object.keys(r).length) err.push(`Store ${si}: bàn lắp ráp "${e.id}" thiếu recipe`); else for (const t in r) if (!ITEM[t]) err.push(`Store ${si}: "${e.id}" cần nguyên liệu "${t}" chưa khai báo`); if (!ITEM[o]) err.push(`Store ${si}: "${e.id}" có output "${o}" chưa khai báo`); }
+    if (st.model === 'showroom' && (!Array.isArray(e.displays) || e.displays.length !== (e.acc || []).length)) err.push(`Store ${si}: phòng trưng bày "${e.id}" cần displays – mỗi món trong acc một bục [x, z]`);
+    if (st.role === 'converter') for (const t of [e.input || st.input, e.output || st.output]) if (!ITEM[t]) err.push(`Store ${si}: "${e.id}" dùng item "${t}" chưa khai báo`);
+    if (st.role === 'area' && (!Array.isArray(e.rect) || e.rect.length !== 4 || !(e.cost > 0 || isStaged(s)))) err.push(`Store ${si}: khu mở rộng "${e.id}" cần rect [x0,z0,x1,z1] và cost > 0`);
     if (st.role === 'area' && e.rect && e.rect[0] <= e.x && e.x <= e.rect[2] && e.rect[1] <= e.z && e.z <= e.rect[3]) err.push(`Store ${si}: ô mua của khu "${e.id}" (x,z) phải nằm NGOÀI rect của khu`);
     if (e.star != null && !(e.star >= 1 && e.star <= BAL.rep.stars.length)) err.push(`Store ${si}: "${e.id}" có star=${e.star} – phải từ 1 tới ${BAL.rep.stars.length}`);
-    if ((s.laneR && e.rect && e.rect[2] > 10) || (s.laneL && e.rect && e.rect[0] < -10)) err.push(`Store ${si}: khu "${e.id}" chồng lên làn xe – hãy mở rộng về phía không có làn`);
+    const lx = sx => { const l = s.ents.find(x => x.lane && Math.sign(x.lane.x) === sx); return l ? Math.abs(l.lane.x) - 1.6 : 10.8; };
+    if ((s.laneR && e.rect && e.rect[2] > lx(1)) || (s.laneL && e.rect && e.rect[0] < -lx(-1))) err.push(`Store ${si}: khu "${e.id}" chồng lên làn xe – hãy mở rộng về phía không có làn`);
   }));
+  STORES.forEach((s, si) => {
+    if (!isStaged(s)) return;
+    const ids = new Set(s.ents.map(e => e.id)), nStage = planSteps(s).filter(x => x.kind === 'stage').length;
+    for (const x of planSteps(s)) if (['ent', 'lv', 'cash'].includes(x.kind) && !ids.has(x.id)) err.push(`Store ${si}: plan có bước "${x.key}" nhưng không có entity "${x.id}"`);
+    if (nStage !== s.stages.length - 1) err.push(`Store ${si}: có ${s.stages.length} giai đoạn thì plan cần đúng ${s.stages.length - 1} bước 'stage'`);
+    for (const g of s.stages) for (const a of (g.areas || [])) if (!ids.has(a)) err.push(`Store ${si}: giai đoạn "${g.name}" mở khu "${a}" chưa khai báo`);
+  });
   if (err.length) { console.error('[THEME]', err.join('\n')); throw new Error('Theme lỗi:\n' + err.join('\n')); }
 }

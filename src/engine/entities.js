@@ -3,9 +3,10 @@ import { animHuman, buildHuman, dress } from './characters.js';
 import { $, at, clamp, cyl, easeOutBack, fmt, mat, mesh, PI, pick, PLANE, rand, randi, scene, Sfx, T, textTex, time, V } from './core.js';
 import { BAL, ITEM, LV, lvKind, profitMul, repMul, stationOf, STATIONS } from './data.js';
 import { floatText, Label } from './labels.js';
-import { buildBooth, buildCounter, buildTable, buildTrashCan, makeStationModel } from './models.js';
+import { buildBooth, buildCounter, buildPodium, buildTable, buildTrashCan, makeStationModel } from './models.js';
 import { P } from './player.js';
-import { getItem, launch, releaseItem, Stack, tween } from './stack.js';
+import { getItem, launch, pulse, releaseItem, Stack, tween } from './stack.js';
+import { Customer, Shopper, Vehicle } from './clients.js';
 import { emit } from './systems.js';
 import { addRep } from './meta.js';
 import { onClientPaid } from './events.js';
@@ -93,12 +94,79 @@ export class Converter extends Ent {
     }
     this.m.bar.set(this.proc ? this.p : 0);
     this.fullTag.show(this.out.n >= this.out.cap);
+    if (this.m.tick) this.m.tick(time, this.proc);   // hiệu ứng riêng của model (vd: lưỡi cưa quay khi đang chạy)
   }
 }
+// Lắp ráp: nhận NHIỀU loại nguyên liệu theo công thức (recipe: { ván: 2, chân: 1 }) -> 1 sản phẩm
+export class Assembler extends Ent {
+  constructor(S, d) {
+    super(S, d); const st = stationOf(d); this.recipe = d.recipe || st.recipe; this.output = d.output || st.output;
+    const types = Object.keys(this.recipe);
+    this.m = makeStationModel(st, d, { inputs: types }); this.group.add(this.m.g);
+    const W = this.m.W || 2.4; this.addObstacle(0, 0, W, 1.0);
+    this.ins = {};
+    types.forEach((t, i) => {
+      const sp = this.m.slots[i];
+      this.ins[t] = new Stack(this.group, { type: t, pos: V(sp.x, .9, sp.z), cap: Math.max(st.inCap || 4, this.recipe[t] * 3), grid: gridFor(t) });
+    });
+    this.out = new Stack(this.group, { type: this.output, pos: V(this.m.outX, .9, .1), cap: () => LV[this.lk].cap[this.level], grid: gridFor(this.output) });
+    this.inZone = this.addZone('drop', -(W / 2 + .5), 0, 1.0, 1.4, { deco: 'drop' }); this.inZone.sinkFor = t => this.ins[t] || null;
+    this.outZone = this.addZone('pick', W / 2 + .5, 0, 1.0, 1.4, { deco: 'pick' }); this.outZone.src = this.out;
+    for (const t of types) S.sinks.push({ stack: this.ins[t], zone: this.inZone, ent: this, type: t });
+    S.sources.push({ stack: this.out, zone: this.outZone, ent: this, type: this.output });
+    this.proc = false; this.p = 0; this.applyLevel();
+    this.fullTag = new Label('<div class="tag">ĐẦY</div>', 'c', o => this.w(this.m.outX, 0, o).setY(2.2), S); this.fullTag.show(false);
+    // công thức nổi phía trên bàn: món nào còn thiếu thì mờ đi
+    this.recLbl = new Label('', 'c', o => this.w(0, 0, o).setY(2.35), S);
+  }
+  applyLevel() { this.m.setLevel(this.level); }
+  ready() { for (const t in this.recipe) if (this.ins[t].n < this.recipe[t]) return false; return true; }
+  update(dt) {
+    const iv = LV[this.lk].iv[this.level] / (P.boost.turbo > 0 ? 2 : 1), pb = this.m.proc;
+    if (!this.proc) {
+      if (this.ready() && this.out.n + this.out.incoming < this.out.cap) {
+        for (const t in this.recipe) for (let i = 0; i < this.recipe[t]; i++) {
+          const m = this.ins[t].pop(); launch(m, { pos: o => this.w(this.m.procX, .12, o).setY(.92) }, { dur: .2 + i * .05, arc: .3, done: releaseItem });
+        }
+        this.proc = true; this.p = 0;
+      }
+    } else {
+      this.p += dt / iv; pb.visible = this.p > .15;
+      const k = clamp((this.p - .15) / .7, 0, 1); pb.scale.set(1, Math.max(.05, easeOutBack(k)), 1); pb.rotation.y = (1 - k) * 1.2;
+      if (this.m.tick) this.m.tick(time, true);
+      if (this.p >= 1) {
+        this.proc = false; pb.visible = false; const b = getItem(this.output); scene.add(b); this.w(this.m.procX, .12, b.position).setY(.92);
+        launch(b, this.out, { dur: .22, arc: .4 });
+        if (P.pos.distanceToSquared(this.group.position) < 40) Sfx.play('pop', 1.2);
+      }
+    }
+    this.m.bar.set(this.proc ? this.p : 0);
+    this.fullTag.show(this.out.n >= this.out.cap);
+    const near = P.pos.distanceToSquared(this.group.position) < 42;
+    this.recLbl.show(near);
+    if (near) {
+      let s = '';
+      for (const t in this.recipe) { const have = Math.min(this.ins[t].n, this.recipe[t]), ok = have >= this.recipe[t]; s += `<span class="it ${ok ? 'ok' : ''}">${ITEM[t].icon}<b>${have}/${this.recipe[t]}</b></span>`; }
+      this.recLbl.set(`<div class="bub rec">${s}<span class="arr">➜</span><span class="it">${ITEM[this.output].icon}</span></div>`);
+    }
+  }
+}
+
 export class Consumer extends Ent {
   constructor(S, d) {
     super(S, d); const st = stationOf(d); this.kind = d.client || st.client || 'walker';
-    const isCounter = st.model !== 'booth';
+    this.stocks = {}; this.queue = []; this.browsing = [];
+    this.build(st);
+    this.cashZone.cons = this; this.cashier = null;
+    this.cashLbl = new Label('<div class="tag cash">💁 Đứng đây để tính tiền</div>', 'c', o => o.set(this.cashZone.x, .9, this.cashZone.z), S); this.cashLbl.show(false);
+    this.money = new MoneyPile(S, d.money[0], d.money[1]);
+    this.spawnT = 1.2; this.serveT = 0; S.consumers.push(this);
+    this.applyLevel();
+    if (S.st.cashiers[d.id]) this.addCashier(false);
+  }
+  // model + ô đặt hàng + chỗ chứa hàng của quầy (Showroom ghi đè)
+  build(st) {
+    const S = this.S, d = this.def, isCounter = st.model !== 'booth';
     this.m = isCounter ? buildCounter(d.acc.length, !!d.vip, S.def.trim) : buildBooth(d.sign || st.sign, S.def.trim, d.acc.length);
     this.group.add(this.m.g);
     if (isCounter) {
@@ -108,25 +176,20 @@ export class Consumer extends Ent {
       this.addObstacle(0, 0, 1.4, 1.0); this.dropZone = this.addZone('drop', 0, -1.15, 1.6, .9, { deco: 'drop' });
       this.cashZone = this.addZone('cashier', d.cashX ?? 1.3, -.95, 1.0, 1.0, { deco: 'cash' });
     }
-    this.cashZone.cons = this; this.cashier = null;
-    this.cashLbl = new Label('<div class="tag cash">💁 Đứng đây để tính tiền</div>', 'c', o => o.set(this.cashZone.x, .9, this.cashZone.z), S); this.cashLbl.show(false);
-    this.stocks = {};
     d.acc.forEach((t, i) => {
       const sp = this.m.slots[i];
       this.stocks[t] = new Stack(this.group, { type: t, pos: V(sp.x, sp.y, sp.z), cap: () => LV[this.lk].cap[this.level], grid: gridFor(t, sp.cols) });
       S.sinks.push({ stack: this.stocks[t], zone: this.dropZone, ent: this, type: t });
     });
     this.dropZone.sinkFor = t => this.stocks[t] || null;
-    this.money = new MoneyPile(S, d.money[0], d.money[1]);
-    this.queue = []; this.spawnT = 1.2; this.serveT = 0; S.consumers.push(this);
-    this.applyLevel();
-    if (S.st.cashiers[d.id]) this.addCashier(false);
   }
+  newClient(types) { return this.kind === 'walker' ? new Customer(this.S, this, types) : new Vehicle(this.S, this, types, this.kind); }
   addCashier(anim) { this.cashier = new Cashier(this.S, this, anim); this.S.workers.push(this.cashier); this.cashZone.decoM.visible = false; }
   manned() { return (this.cashier && this.cashier.atPost) || this.cashZone.contains(P.pos); }
   applyLevel() { this.m.setLevel(this.level); }
   tables() { return (this.def.tables || []).map(id => this.S.ents[id]).filter(Boolean); }
   maxQ() { return this.kind === 'walker' ? 6 : this.kind === 'car' ? 4 : 5; }
+  crowd() { return this.queue.length + this.browsing.length; }
   availTypes() { return this.def.acc.filter(t => this.S.hasSource(t)); }
   faceAngle() { return this.rot + PI; }
   queuePos(i, out) {
@@ -149,14 +212,17 @@ export class Consumer extends Ent {
     return need;
   }
   nextNeed(c) { for (const t in c.need) if (c.need[t] > 0 && this.stocks[t] && this.stocks[t].n > 0) return t; return null; }
-  update(dt) {
+  spawnTick(dt) {
     this.spawnT -= dt;
     if (this.spawnT <= 0) {
       const base = BAL.spawn[this.kind] || 5;
       this.spawnT = base * LV[this.lk].spawn[this.level] * rand(.8, 1.25) * this.S.spawnMul * (1 - BAL.rep.spawnStep * this.S.star());
       const types = this.availTypes();
-      if (types.length && this.queue.length < this.maxQ() && this.canSpawn()) this.S.spawnClient(this, types);
+      if (types.length && this.crowd() < this.maxQ() && this.canSpawn()) this.S.spawnClient(this, types);
     }
+  }
+  update(dt) {
+    this.spawnTick(dt);
     const c = this.queue[0], ready = c && c.ready(), manned = this.manned();
     this.cashLbl.show(!!ready && !manned && !this.cashier);
     if (this.cashier) this.cashier.busy = !!ready;
@@ -189,6 +255,68 @@ export class Consumer extends Ent {
     if (c.critic) onClientPaid(c);
   }
 }
+/* ---------------------------------------------------------------------
+   PHÒNG TRƯNG BÀY: hàng bày trên các bục (displays), khách đi xem từng bục,
+   tự lấy món mình thích rồi mang ra quầy thu ngân tính tiền.
+   entity: { k: 'showroom', acc: [t1, t2], displays: [[x, z, 'back'|'front'|'left'|'right'], ...] }
+   (hướng = phía đặt ô bỏ hàng của người chơi; khách đứng xem ở các phía còn lại)
+   --------------------------------------------------------------------- */
+const DIR = { back: [0, -1], front: [0, 1], left: [-1, 0], right: [1, 0] };
+export class Display {
+  constructor(cons, t, spec) {
+    const S = cons.S, [x, z, dir = 'back'] = spec; this.cons = cons; this.t = t; this.x = x; this.z = z;
+    this.m = buildPodium(S.def.trim, ITEM[t].name); this.m.g.position.set(x, 0, z); S.group.add(this.m.g);
+    this.stack = new Stack(this.m.g, { type: t, pos: V(0, this.m.top, 0), cap: () => LV[cons.lk].cap[cons.level], grid: gridFor(t) });
+    S.obstacles.push({ x0: x - .72, x1: x + .72, z0: z - .72, z1: z + .72 });
+    const [dx, dz] = DIR[dir] || DIR.back;
+    this.zone = new Zone(S, 'drop', x + dx * 1.25, z + dz * 1.25, dx ? 1.0 : 1.6, dx ? 1.6 : 1.0, { deco: 'drop', owner: cons });
+    this.zone.sinkFor = tt => tt === t ? this.stack : null;
+    S.sinks.push({ stack: this.stack, zone: this.zone, ent: cons, type: t });
+    this.views = Object.entries(DIR).filter(([k]) => k !== dir).map(([, [a, b]]) => [a, b]);   // các phía khách đứng xem
+    this.empty = new Label('<div class="tag">HẾT HÀNG</div>', 'c', o => o.set(x, 1.6, z), S); this.empty.show(false);
+  }
+  viewPoint() {
+    const S = this.cons.S;
+    for (let i = 0; i < 12; i++) {
+      const [a, b] = pick(this.views), j = rand(-.4, .4), px = this.x + a * 1.2 + b * j, pz = this.z + b * 1.2 + a * j;
+      if (S.nav.okW(px, pz)) return { x: px, z: pz };
+    }
+    return { x: this.x, z: this.z + 1.2 };
+  }
+  update() { this.empty.show(this.stack.n === 0 && this.cons.S.hasSource(this.t) && this.cons.browsing.some(c => c.want === this.t)); }
+}
+export class Showroom extends Consumer {
+  build() {
+    const S = this.S, d = this.def;
+    this.m = buildCounter(1, false, S.def.trim); this.group.add(this.m.g);
+    this.addObstacle(0, 0, 3.6, .9);
+    this.cashZone = this.addZone('cashier', 1.3, -1.15, 1.1, .9, { deco: 'cash' });
+    this.displays = {};
+    d.acc.forEach((t, i) => { const ds = new Display(this, t, d.displays[i]); this.displays[t] = ds; this.stocks[t] = ds.stack; });
+  }
+  newClient(types) { return new Shopper(this.S, this, types); }
+  // khách chỉ vào xem khi trên bục đang có hàng (đồ nội thất làm lâu – không để khách đứng chờ bục trống)
+  availTypes() { return this.def.acc.filter(t => this.S.hasSource(t) && this.displays[t].stack.n > 0); }
+  applyLevel() { this.m.setLevel(this.level); for (const t in this.displays) this.displays[t].m.setLevel(this.level); }
+  update(dt) {
+    this.spawnTick(dt);
+    for (const t in this.displays) this.displays[t].update();
+    const c = this.queue[0], ready = c && c.ready(), manned = this.manned();
+    this.cashLbl.show(!!ready && !manned && !this.cashier);
+    if (this.cashier) this.cashier.busy = !!ready;
+    if (ready && manned) {
+      // quét từng món khách mang tới rồi tính tiền
+      this.serveT -= dt;
+      if (this.serveT <= 0) {
+        if (c.scanned < c.stack.n) {
+          const m = c.stack.items[c.scanned++]; pulse(m, .35, .2); this.serveT = LV[this.lk].serve[this.level] * 1.5;
+          if (P.pos.distanceToSquared(this.group.position) < 60) Sfx.play('serve');
+        } else if (!c.paid && c.pending === 0) { c.paid = true; this.pay(c); this.queue.shift(); c.onPaid(); }
+      }
+    } else this.serveT = Math.min(this.serveT, .15);
+  }
+}
+
 export class MoneyPile {
   constructor(S, x, z) {
     this.S = S; this.g = new THREE.Group(); this.g.position.set(x, .02, z); S.group.add(this.g);
@@ -211,7 +339,7 @@ export class MoneyPile {
 }
 export class Table extends Ent {
   constructor(S, d) {
-    super(S, d); this.m = buildTable(!!d.vip); this.group.add(this.m.g); this.addObstacle(0, 0, .95, .95);
+    super(S, d); this.tier = S.tableTier ? S.tableTier() : 0; this.m = buildTable(!!d.vip, this.tier); this.group.add(this.m.g); this.addObstacle(0, 0, .95, .95);
     this.trash = new Stack(this.group, { type: 'trash', pos: V(0, .78, 0), cap: 99 });
     const c = this.w(0, 0);
     this.seats = [-1, 1].map(s => { const p = this.w(.95 * s, 0); return { x: p.x, z: p.z, face: Math.atan2(c.x - p.x, c.z - p.z), food: new Stack(this.group, { pos: V(.3 * s, .78, 0), cap: 9 }), by: null }; });
@@ -219,6 +347,7 @@ export class Table extends Ent {
     this.tag = new Label('<div class="emo">🧽</div>', '', o => o.set(d.x, 1.75 + this.trash.height(), d.z), S); this.tag.show(false);
   }
   addTrash(n) { for (let i = 0; i < n; i++) { const m = getItem('trash'); this.trash.place(m); } }
+  setTier(t) { if (t === this.tier || this.def.vip) return; this.tier = t; this.group.remove(this.m.g); this.m = buildTable(false, t); this.group.add(this.m.g); pulse(this.group, .15, .3); }
   update() { this.tag.show(this.trash.n > 0); if (this.trash.n === 0) this.reserved = false; }
 }
 export class TrashCan extends Ent {
@@ -258,4 +387,6 @@ export class AreaEnt extends Ent {
 }
 
 // role (khai báo trong STATIONS) -> lớp hành vi
-export const ROLE_CLASS = { producer: Producer, converter: Converter, consumer: Consumer, table: Table, trash: TrashCan, pad: Pad, area: AreaEnt };
+export const ROLE_CLASS = { producer: Producer, converter: Converter, assembler: Assembler, consumer: Consumer, table: Table, trash: TrashCan, pad: Pad, area: AreaEnt };
+// một số model quầy có lớp hành vi riêng
+export const MODEL_CLASS = { showroom: Showroom };

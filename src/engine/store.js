@@ -1,9 +1,9 @@
 import { THREE } from './three.js';
 import { humanPool } from './characters.js';
-import { CAR_COLORS, Customer, Vehicle } from './clients.js';
-import { $, at, box, cyl, floorTex, fmt, mat, mesh, PI, pick, PLANE, rand, rbox, RNG, scene, Sfx, signTex, sph, T, time, V } from './core.js';
-import { BAL, cashierCost, entIcon, entName, levelCost, LV, roleOf, staffCap, starOf, storeMult, STORES, STR } from './data.js';
-import { MoneyPile, ROLE_CLASS } from './entities.js';
+import { CAR_COLORS } from './clients.js';
+import { $, at, box, ctex, cyl, floorTex, fmt, mat, mesh, PI, pick, PLANE, rand, rbox, RNG, scene, Sfx, signTex, sph, T, time, V } from './core.js';
+import { BAL, cashierCost, entIcon, entName, isStaged, levelCost, LV, planSteps, roleOf, staffCap, stageLook, starOf, stationOf, stepDone, storeMult, STORES, STR } from './data.js';
+import { MODEL_CLASS, MoneyPile, ROLE_CLASS } from './entities.js';
 import { travel } from './game.js';
 import { Label } from './labels.js';
 import { buildCar, buildLamp, buildTree, buildVan } from './models.js';
@@ -26,19 +26,29 @@ export class Store {
     this.ents = {}; this.entList = []; this.zones = []; this.obstacles = []; this.walls = []; this.clients = []; this.staff = []; this.workers = []; this.tables = [];
     this.consumers = []; this.sinks = []; this.sources = []; this.piles = []; this.labels = []; this.uz = {}; this.lockTiles = {}; this.spawnMul = 1; this.trashCan = null; this.traffic = []; this.trafficT = 1;
     this.nav = new Nav(-20, -11, 20, 15, .5);
-    this.B = storeBounds(this.def);          // mặt bằng tối đa (gồm cả khu mở rộng)
+    this.Bmax = storeBounds(this.def);       // mặt bằng tối đa (gồm cả khu mở rộng)
+    this.B = this.curBounds();               // mặt bằng đang mở (tường/sàn dựng theo đây)
     this.blocks = {};                        // khu mở rộng chưa mua: id -> { group, rect }
-    buildEnvironment(this);
+    buildOutside(this);
     for (const e of this.def.ents) if (roleOf(e) === 'area' && !this.st.unlocked[e.id]) this.blocks[e.id] = buildAreaBlock(this, e);
     this.booting = true;
     for (const e of this.def.ents) if (e.cost === 0 || this.st.unlocked[e.id]) this.spawnEntity(e, false);
     this.booting = false;
-    this.vanPile = new MoneyPile(this, this.def.van[0], this.def.van[1]); this.van = null; this.vanT = 50;
+    this.B = this.curBounds(); buildShell(this);
+    this.vanPile = STORES.length > 1 ? new MoneyPile(this, this.def.van[0], this.def.van[1]) : null; this.van = null; this.vanT = 50;   // xe chở tiền chỉ có khi nhiều chi nhánh
     this.rebuildNav(); this.refreshZones();
     for (let i = 0; i < this.st.upg.hire; i++) this.addStaff(false);
     if (this.st.upg.mgr) this.addCollector(false);
     this.group.updateMatrixWorld(true);
   }
+  // mặt bằng đang mở: base + các khu mở rộng đã mua (khu mở rộng nối dài theo trục x)
+  curBounds() {
+    const d = this.def, [x0, x1] = d.base || [-10, 10], B = { x0, z0: -8, x1, z1: 7 };
+    for (const e of d.ents) if (e.rect && (this.st.unlocked[e.id] || e.cost === 0)) { B.x0 = Math.min(B.x0, e.rect[0]); B.x1 = Math.max(B.x1, e.rect[2]); }
+    return B;
+  }
+  stage() { return this.st.stage || 0; }
+  tableTier() { return isStaged(this.def) ? (stageLook(this.def, this.stage()).table ?? 0) : (this.def.table ?? 0); }
   label(html, cls, fn) { return new Label(html, cls, fn, this); }
   isUnlocked(id) { return !!this.ents[id]; }
   hasSource(t) { return this.sources.some(s => s.type === t); }
@@ -52,7 +62,7 @@ export class Store {
   }
   spawnEntity(e, anim) {
     let ent;
-    const Cls = ROLE_CLASS[roleOf(e)];   // hành vi do "role" của loại trạm quyết định
+    const m = stationOf(e).model, Cls = (typeof m === 'string' && MODEL_CLASS[m]) || ROLE_CLASS[roleOf(e)];   // hành vi do "role" (hoặc model đặc biệt) của loại trạm quyết định
     if (!Cls) throw new Error(`Loại trạm "${e.k}" có role không hợp lệ`);
     ent = new Cls(this, e);
     this.ents[e.id] = ent; this.entList.push(ent);
@@ -75,9 +85,11 @@ export class Store {
     const i = this.obstacles.indexOf(b.rect); if (i >= 0) this.obstacles.splice(i, 1);
     if (anim) { confetti((e.rect[0] + e.rect[2]) / 2, 1, (e.rect[1] + e.rect[3]) / 2, 60); tween(.7, k => { b.group.position.y = -k * 1.2; b.fade(1 - k); }, () => this.group.remove(b.group)); }
     else this.group.remove(b.group);
+    if (!this.booting) { this.B = this.curBounds(); buildShell(this); }   // tường dời ra, sàn nới rộng
     this.rebuildNav();
   }
   refreshZones() {
+    if (isStaged(this.def)) return this.refreshPlan();
     // hiện 2 ô mua kế tiếp theo thứ tự trong ents (bỏ qua thứ nằm trong khu mở rộng chưa mua)
     const star = this.star(), areaOpen = e => { const a = this.areaOf(e); return !a || this.ents[a.id]; };
     const locked = this.def.ents.filter(e => !this.ents[e.id] && !e.star && areaOpen(e)).slice(0, 2);
@@ -108,6 +120,64 @@ export class Store {
       this.uz.expand = new UnlockZone(this, 'expand', this.def.expand[0], this.def.expand[1], this.def.expandCost * BAL.costScale * this.mult, last ? '🏆' : '🔑', 'gold', () => this.expand(), last ? 'Hoàn thành' : 'Chi nhánh mới');
       toast(last ? '🏆 Ô cuối cùng đã xuất hiện!' : '🔑 Ô mở chi nhánh mới đã xuất hiện!');
     }
+  }
+  /* ---------- CỬA HÀNG THEO GIAI ĐOẠN ----------
+     Chỉ hiện ô của 2 bước kế tiếp trong plan; gặp bước 'stage' / 'finish' thì phải xong hết các bước trước nó. */
+  refreshPlan() {
+    const d = this.def, st = this.st, star = this.star(), want = new Map(), locks = new Map(), E = id => d.ents.find(e => e.id === id);
+    let shown = 0;
+    for (const x of planSteps(d)) {
+      if (stepDone(x, st)) continue;
+      if (x.kind === 'stage' || x.kind === 'finish') {
+        if (shown) break;
+        const pos = x.kind === 'stage' ? (d.stages[x.n].at || d.expand) : d.expand;
+        if (x.kind === 'stage') {
+          const sg = d.stages[x.n];
+          if ((sg.star || 0) > star) locks.set('lock:stage', [pos, sg.icon || '🏗️', sg.name, `Cần ★${sg.star}`]); else want.set('stage', x);
+        } else if (this.progress() < 1) locks.set('lock:finish', [pos, '🏆', 'Hoàn thành', '👥 Đủ nhân sự']);
+        else if ((d.starReq || 0) > star) locks.set('lock:finish', [pos, '🏆', 'Hoàn thành', `Cần ★${d.starReq}`]);
+        else want.set('finish', x);
+        break;
+      }
+      if (shown >= 2 || want.has(x.key)) break;
+      const e = E(x.id);
+      if (x.kind !== 'ent' && !this.ents[x.id]) break;
+      if (x.kind === 'ent' && e.star > star) locks.set('star:' + e.id, [[e.x, e.z], entIcon(e), entName(e), `Cần ★${e.star}`]);
+      else want.set(x.key, x);
+      shown++;
+    }
+    for (const k in this.uz) if (!want.has(k)) { this.uz[k].remove(); delete this.uz[k]; }
+    for (const k in this.lockTiles) if (!locks.has(k)) this.setLockTile(k, false);
+    for (const [k, [p, icon, title, text]] of locks) this.setLockTile(k, true, p[0], p[1], icon, title, text);
+    for (const [k, x] of want) {
+      if (this.uz[k]) continue;
+      const e = E(x.id), ent = this.ents[x.id], m = this.mult;
+      if (x.kind === 'ent') this.uz[k] = new UnlockZone(this, k, e.x, e.z, e.cost * BAL.costScale * m, entIcon(e), roleOf(e) === 'area' ? 'area' : 'n', () => this.unlockEnt(e), entName(e));
+      else if (x.kind === 'lv') this.uz[k] = new UnlockZone(this, k, e.up[0], e.up[1], levelCost(ent.lk, ent.level, this.si), '⬆️', 'lv', () => this.levelUp(ent), 'Lv' + (ent.level + 2));
+      else if (x.kind === 'cash') this.uz[k] = new UnlockZone(this, k, e.hire[0], e.hire[1], cashierCost(e, this.si), '💁', 'lv', () => this.hireCashier(ent), 'Thu ngân');
+      else if (x.kind === 'stage') { const sg = d.stages[x.n], p = sg.at || d.expand; this.uz[k] = new UnlockZone(this, k, p[0], p[1], sg.cost * BAL.costScale * m, sg.icon || '🏗️', 'gold', () => this.stageUp(), 'Nâng cấp: ' + sg.name); toast(`${sg.icon || '🏗️'} Có thể nâng cấp cửa hàng thành <b>${sg.name}</b>!`); }
+      else { this.uz[k] = new UnlockZone(this, k, d.expand[0], d.expand[1], d.expandCost * BAL.costScale * m, '🏆', 'gold', () => this.finish(), 'Hoàn thành'); toast('🏆 Ô hoàn thành đã xuất hiện!'); }
+    }
+  }
+  // lên giai đoạn mới: mở khu mở rộng của giai đoạn, dựng lại vỏ cửa hàng với diện mạo mới
+  stageUp() {
+    const d = this.def, st = this.st, n = (st.stage || 0) + 1, sg = d.stages[n]; if (!sg) return;
+    st.stage = n;
+    for (const id of sg.areas || []) { const e = d.ents.find(x => x.id === id); if (e && !this.ents[id]) { st.unlocked[id] = true; this.spawnEntity(e, true); } }
+    this.B = this.curBounds(); buildShell(this); this.applyStageLook(); this.rebuildNav();
+    confetti((this.B.x0 + this.B.x1) / 2, 3, 0, 120); Sfx.play('unlock');
+    emit('stage', { n }); writeSave();
+    showMsg(sg.icon || '🏗️', sg.name + '!', (sg.text || 'Cửa hàng đã được nâng cấp!') + `<br><br><small>Giai đoạn ${n + 1}/${d.stages.length}</small>`, [{ t: 'Tuyệt vời!', c: 'btn', f: closeMsg }]);
+  }
+  // diện mạo theo giai đoạn của các vật thể không có cấp (bàn ăn…)
+  applyStageLook() {
+    const look = isStaged(this.def) ? stageLook(this.def, this.stage()) : this.def;
+    for (const t of this.tables) if (t.setTier) t.setTier(this.tableTier());
+  }
+  finish() {
+    this.st.done = true; save.done = true; clearEvent(); removeBoost();
+    showMsg('🏆', STR('winTitle'), STR('winText'), [{ t: 'Tiếp tục kinh doanh', c: 'btn', f: closeMsg }]);
+    emit('expand', {}); writeSave();
   }
   unlockEnt(e) {
     this.st.unlocked[e.id] = true; this.spawnEntity(e, true); this.rebuildNav();
@@ -143,7 +213,7 @@ export class Store {
     }
     return null;
   }
-  spawnClient(cons, types) { const c = cons.kind === 'walker' ? new Customer(this, cons, types) : new Vehicle(this, cons, types, cons.kind); this.clients.push(c); }
+  spawnClient(cons, types) { const c = cons.newClient(types); this.clients.push(c); return c; }
   bestSink(t) {
     let best = null, bf = 2;
     for (const sk of this.sinks) { if (sk.type !== t) continue; const s = sk.stack; if (s.free() - s.res <= 0) continue; const f = (s.n + s.incoming + s.res) / s.cap; if (f < bf) { bf = f; best = sk; } }
@@ -238,75 +308,148 @@ export class Store {
 
 /* =====================================================================
    ENVIRONMENT
+   - buildOutside: đường, vỉa hè, cây, nhà cao tầng… (dựng 1 lần)
+   - buildShell:   VỎ CỬA HÀNG (sàn, tường, cửa, biển hiệu, trang trí) theo mặt bằng
+                   đang mở (S.B) và diện mạo của giai đoạn hiện tại – dựng lại khi mở
+                   rộng hoặc lên giai đoạn mới.
    ===================================================================== */
-// mặt bằng: gốc [-10,-8]..[10,7] gộp với rect của mọi khu mở rộng (role 'area')
+// mặt bằng tối đa: base [x0, x1] (mặc định -10..10) gộp với rect của mọi khu mở rộng
 export function storeBounds(def) {
-  const B = { x0: -10, z0: -8, x1: 10, z1: 7 };
+  const [bx0, bx1] = def.base || [-10, 10], B = { x0: bx0, z0: -8, x1: bx1, z1: 7 };
   for (const e of def.ents) if (e.rect) { B.x0 = Math.min(B.x0, e.rect[0]); B.x1 = Math.max(B.x1, e.rect[2]); }
   return B;
 }
-export function plane(S, w, d, x, y, z, m, rotY = 0) { const p = new THREE.Mesh(PLANE, m); p.rotation.set(-PI / 2, 0, rotY); p.scale.set(w, d, 1); p.position.set(x, y, z); p.receiveShadow = true; S.group.add(p); return p; }
-export function buildEnvironment(S) {
-  const d = S.def, g = S.group, r = RNG(S.si * 31 + 7);
+export function plane(parent, w, d, x, y, z, m, rotY = 0) { const p = new THREE.Mesh(PLANE, m); p.rotation.set(-PI / 2, 0, rotY); p.scale.set(w, d, 1); p.position.set(x, y, z); p.receiveShadow = true; parent.add(p); return p; }
+const laneOf = (d, side) => { const e = d.ents.find(e => e.lane && Math.sign(e.lane.x) === side); return e ? e.lane : null; };
+export function buildOutside(S) {
+  const d = S.def, g = S.group, r = RNG(S.si * 31 + 7), M = S.Bmax;
   const gt = T.grass.clone(); gt.needsUpdate = true; gt.repeat.set(40, 40);
-  plane(S, 160, 160, 0, 0, 0, new THREE.MeshStandardMaterial({ map: gt, roughness: 1 }));
+  plane(g, 160, 160, 0, 0, 0, new THREE.MeshStandardMaterial({ map: gt, roughness: 1 }));
   const wt = T.walk.clone(); wt.needsUpdate = true; wt.repeat.set(30, 1.3);
-  plane(S, 70, 2.6, 0, .01, 8.4, new THREE.MeshStandardMaterial({ map: wt, roughness: .95 }));
+  plane(g, 70, 2.6, 0, .01, 8.4, new THREE.MeshStandardMaterial({ map: wt, roughness: .95 }));
   const rt = T.road.clone(); rt.needsUpdate = true; rt.repeat.set(14, 1);
-  plane(S, 70, 4, 0, .015, 11.6, new THREE.MeshStandardMaterial({ map: rt, roughness: .9 }));
+  plane(g, 70, 4, 0, .015, 11.6, new THREE.MeshStandardMaterial({ map: rt, roughness: .9 }));
   g.add(at(box(70, .12, .2, '#bdb6aa'), 0, .06, 9.65));
+  const lanes = [];
   for (const [on, sx] of [[d.laneR, 1], [d.laneL, -1]]) {
-    if (!on) continue;
+    if (!on) continue; const L = laneOf(d, sx), lx = L ? L.x : 12.4 * sx; lanes.push(lx);
     const lt = T.road.clone(); lt.needsUpdate = true; lt.repeat.set(9, 1);
-    plane(S, 46, 2.9, 12.4 * sx, .017, -1, new THREE.MeshStandardMaterial({ map: lt, roughness: .9 }), PI / 2);
-    g.add(at(box(.15, .14, 46, '#bdb6aa'), 10.9 * sx, .07, -1)); g.add(at(box(.15, .14, 46, '#bdb6aa'), 13.9 * sx, .07, -1));
-    for (let z = -14; z < 8; z += 4) { const a = mesh(new THREE.ConeGeometry(.3, .7, 3), new THREE.MeshBasicMaterial({ color: '#ffffff' }), false); a.rotation.set(-PI / 2, 0, 0); a.scale.set(1, 1, .02); at(a, 12.4 * sx, .03, z); g.add(a); }
-    const stop = d.ents.find(e => e.lane).lane.stop; g.add(at(box(2.6, .02, .25, '#ffffff'), 12.4 * sx, .025, stop - .5));
+    plane(g, 46, 2.9, lx, .017, -1, new THREE.MeshStandardMaterial({ map: lt, roughness: .9 }), PI / 2);
+    g.add(at(box(.15, .14, 46, '#bdb6aa'), lx - 1.5, .07, -1)); g.add(at(box(.15, .14, 46, '#bdb6aa'), lx + 1.5, .07, -1));
+    for (let z = -14; z < 8; z += 4) { const a = mesh(new THREE.ConeGeometry(.3, .7, 3), new THREE.MeshBasicMaterial({ color: '#ffffff' }), false); a.rotation.set(-PI / 2, 0, 0); a.scale.set(1, 1, .02); at(a, lx, .03, z); g.add(a); }
+    if (L) g.add(at(box(2.6, .02, .25, '#ffffff'), lx, .025, L.stop - .5));
   }
-  // interior floor (phủ cả khu mở rộng)
-  const B = S.B, cx = (B.x0 + B.x1) / 2, fw = B.x1 - B.x0 + .4;
-  const ft = floorTex(d.floor[0], d.floor[1]); ft.repeat.set(fw / 2, 7.6);
-  plane(S, fw, 15.4, cx, .02, -.5, new THREE.MeshStandardMaterial({ map: ft, roughness: .65 }));
-  // walls
-  const wallM = mat(d.wall), trimM = mat(d.trim);
+  const nearLane = (x, m) => lanes.some(lx => Math.abs(x - lx) < m);
+  const avoid = (x, z) => (Math.abs(z - 11.6) < 3.4 && Math.abs(x) < 40) || (x > M.x0 - 1.2 && x < M.x1 + 1.2 && z < 9.8 && z > -9.2) || nearLane(x, 2.4);
+  for (let i = 0; i < 70; i++) { const x = (r() - .5) * 60, z = (r() - .5) * 50 - 2; if (avoid(x, z) || (Math.abs(z - 8.4) < 1.6)) continue; const t = buildTree(r, .8 + r() * .6); at(t, x, 0, z); t.rotation.y = r() * 6; g.add(t); }
+  for (const x of [-16, -7.5, 7.5, 16]) { if (nearLane(x, 4)) continue; const l = buildLamp(); at(l, x, 0, 9.4); l.rotation.y = PI / 2; g.add(l); }
+  const bcols = ['#f6b26b', '#9fc5e8', '#b6d7a8', '#ea9999', '#d5a6bd', '#ffe599'];
+  for (let i = 0; i < 9; i++) { const w = 4 + r() * 3, h = 3 + r() * 6, x = -26 + i * 6.5, z = -16 - r() * 4; const b = rbox(w, h, 4, .1, pick(bcols)); at(b, x, h / 2, z); g.add(b); for (let k = 0; k < Math.floor(h / 1.6); k++) g.add(at(box(w * .7, .5, .05, '#dff3ff', { r: .2 }), x, 1 + k * 1.5, z + 2.02)); }
+  for (let i = 0; i < 5; i++) { const bx = [-20, -14, 18, 24, 21][i]; if (nearLane(bx, 3)) continue; const bench = new THREE.Group(); bench.add(at(rbox(1.4, .1, .45, .03, '#a0522d'), 0, .45, 0)); bench.add(at(rbox(1.4, .4, .08, .03, '#a0522d'), 0, .7, -.2)); bench.add(at(box(.08, .45, .4, '#555'), -.6, .22, 0)); bench.add(at(box(.08, .45, .4, '#555'), .6, .22, 0)); at(bench, bx, 0, 14.6); bench.rotation.y = PI; g.add(bench); }
+}
+
+/* ---------- vật liệu sàn theo phong cách ---------- */
+const _floorCache = new Map();
+function floorStyleTex(style, c1, c2) {
+  const key = style + c1 + c2; if (_floorCache.has(key)) return _floorCache.get(key);
+  let t;
+  if (style === 'wood') t = ctex(128, 128, g => {   // ván gỗ so le
+    g.fillStyle = c1; g.fillRect(0, 0, 128, 128);
+    for (let y = 0; y < 128; y += 32) {
+      const off = (y / 32) % 2 ? 64 : 0; g.fillStyle = c2; for (let x = -64 + off; x < 128; x += 128) g.fillRect(x + 2, y + 2, 60, 28);
+      g.strokeStyle = 'rgba(0,0,0,.12)'; g.lineWidth = 2; g.strokeRect(0, y, 128, 32);
+      for (let x = off; x < 128; x += 64) { g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + 32); g.stroke(); }
+    }
+  });
+  else if (style === 'marble') t = ctex(256, 256, g => {   // đá cẩm thạch + viền vàng
+    g.fillStyle = c1; g.fillRect(0, 0, 256, 256); const r = RNG(9);
+    g.strokeStyle = c2; g.globalAlpha = .45;
+    for (let i = 0; i < 9; i++) { g.lineWidth = 1 + r() * 2; g.beginPath(); let x = r() * 256, y = r() * 256; g.moveTo(x, y); for (let k = 0; k < 6; k++) { x += (r() - .5) * 90; y += (r() - .3) * 60; g.lineTo(x, y); } g.stroke(); }
+    g.globalAlpha = .55; g.strokeStyle = '#d4af37'; g.lineWidth = 3; g.strokeRect(1.5, 1.5, 253, 253); g.globalAlpha = 1;
+  });
+  else if (style === 'check') t = ctex(128, 128, g => {   // ca-rô lớn kiểu pizzeria
+    g.fillStyle = c1; g.fillRect(0, 0, 128, 128); g.fillStyle = c2; g.fillRect(0, 0, 64, 64); g.fillRect(64, 64, 64, 64);
+  });
+  else t = floorTex(c1, c2);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; _floorCache.set(key, t); return t;
+}
+function buildPlant(r, big) {
+  const pot = new THREE.Group(); pot.add(at(cyl(.28, .22, .45, big ? '#8d6e63' : '#c46a3a', 12), 0, .22, 0));
+  const lm = new THREE.MeshStandardMaterial({ color: '#3fa34d', flatShading: true });
+  for (let i = 0; i < (big ? 5 : 3); i++) pot.add(at(mesh(new THREE.IcosahedronGeometry(.32 - i * .04, 0), lm), (r() - .5) * .2, .62 + i * .22, (r() - .5) * .2));
+  return pot;
+}
+export function buildShell(S) {
+  const d = S.def, B = S.B, look = isStaged(d) ? stageLook(d, S.st.stage) : d, r = RNG(S.si * 17 + 3 + (S.st.stage || 0));
+  if (S.shell) S.group.remove(S.shell);
+  const g = S.shell = new THREE.Group(); S.group.add(g); S.walls = [];
+  const cx = (B.x0 + B.x1) / 2, fw = B.x1 - B.x0 + .4;
+  // sàn
+  const fs = look.floorStyle || 'tile', ft = floorStyleTex(fs, look.floor[0], look.floor[1]).clone(); ft.needsUpdate = true;
+  const tile = fs === 'marble' ? 4 : 2; ft.repeat.set(fw / tile, 15.4 / tile);
+  plane(g, fw, 15.4, cx, .02, -.5, new THREE.MeshStandardMaterial({ map: ft, roughness: fs === 'marble' ? .3 : .65 }));
+  // tường
+  const H = look.wallH || 2.6, wallM = mat(look.wall), trimM = mat(look.trim);
   const addWall = (x0, x1, z0, z1, h, m = wallM) => {
     const w = x1 - x0, dd = z1 - z0; const b = rbox(w, h, dd, .05, m); at(b, (x0 + x1) / 2, h / 2, (z0 + z1) / 2); g.add(b);
     const cap = box(w + .02, .16, dd + .02, trimM); at(cap, (x0 + x1) / 2, h + .08, (z0 + z1) / 2); g.add(cap);
     S.walls.push({ x0, x1, z0, z1 });
   };
-  addWall(B.x0 - .4, B.x1 + .4, -8.6, -8.0, 2.6);
+  addWall(B.x0 - .4, B.x1 + .4, -8.6, -8.0, H);
+  if (look.wainscot) g.add(at(box(B.x1 - B.x0, 1.0, .04, look.wainscot), cx, .5, -7.97));   // ốp chân tường
   for (const sx of [-1, 1]) {
-    const lane = (sx > 0 && d.laneR) || (sx < 0 && d.laneL);
+    const lane = ((sx > 0 && d.laneR) || (sx < 0 && d.laneL)) && (sx > 0 ? B.x1 >= S.Bmax.x1 : B.x0 <= S.Bmax.x0);
     const xa = sx > 0 ? B.x1 : B.x0 - .4, xb = sx > 0 ? B.x1 + .4 : B.x0;
     if (lane) {
-      const zc = d.ents.find(e => e.lane).z;
-      addWall(xa, xb, -8.0, zc - 1.0, 2.6); addWall(xa, xb, zc + 1.0, 7.2, 2.6);
-      const lin = box(.4, .5, 2.0, wallM); at(lin, (xa + xb) / 2, 2.35, zc); g.add(lin);
+      const zc = d.ents.find(e => e.lane && Math.sign(e.lane.x) === sx).z;
+      addWall(xa, xb, -8.0, zc - 1.0, H); addWall(xa, xb, zc + 1.0, 7.2, H);
+      const lin = box(.4, .5, 2.0, wallM); at(lin, (xa + xb) / 2, H - .25, zc); g.add(lin);
       S.walls.push({ x0: xa, x1: xb, z0: zc - 1, z1: zc + 1 });
-    } else addWall(xa, xb, -8.0, 7.2, 2.6);
+    } else addWall(xa, xb, -8.0, 7.2, H);
+    if (look.wainscot) g.add(at(box(.04, 1.0, 15, look.wainscot), sx > 0 ? B.x1 - .02 : B.x0 + .02, .5, -.5));
   }
-  const dx = d.door;
-  addWall(B.x0 - .4, dx - 1.3, 6.95, 7.35, .7); addWall(dx + 1.3, B.x1 + .4, 6.95, 7.35, .7);
-  for (const s of [-1, 1]) { g.add(at(rbox(.34, 1.05, .45, .06, trimM), dx + s * 1.35, .525, 7.15)); g.add(at(sph(.2, '#ffd23f', 12, 10), dx + s * 1.35, 1.2, 7.15)); }
-  const mat2 = new THREE.Mesh(PLANE, new THREE.MeshStandardMaterial({ color: d.trim, roughness: .9 })); mat2.rotation.x = -PI / 2; mat2.scale.set(2.3, 1.2, 1); at(mat2, dx, .03, 7.6); g.add(mat2);
-  // windows on back wall
-  for (let x = B.x0 + 2.5; x <= B.x1 - 2.4; x += 7.5) { const wdw = box(2.2, 1.0, .06, '#bfe6ff', { r: .15, m: .2 }); at(wdw, x, 1.75, -7.97); g.add(wdw); g.add(at(box(2.4, .12, .12, trimM), x, 1.2, -7.95)); }
-  // roof sign
-  const sign = new THREE.Mesh(PLANE, new THREE.MeshStandardMaterial({ map: signTex(d.sign, d.trim), transparent: true }));
-  sign.scale.set(9, 1.4, 1); at(sign, cx, 3.55, -8.25); g.add(sign);
-  g.add(at(box(9.2, .2, .2, '#555'), cx, 2.75, -8.3));
-  // plants
-  for (const [x, z] of [[B.x0 + .6, -7.4], [B.x1 - .6, -7.4], [B.x0 + .6, 6.4], [B.x1 - .6, 6.4]]) {
-    const pot = new THREE.Group(); pot.add(at(cyl(.28, .22, .45, '#c46a3a', 12), 0, .22, 0));
-    const lm = new THREE.MeshStandardMaterial({ color: '#3fa34d', flatShading: true });
-    for (let i = 0; i < 3; i++) pot.add(at(mesh(new THREE.IcosahedronGeometry(.32 - i * .05, 0), lm), (r() - .5) * .2, .62 + i * .22, (r() - .5) * .2));
-    at(pot, x, 0, z); g.add(pot);
+  const dx = d.door, dw = look.doorW || 1.3;
+  addWall(B.x0 - .4, dx - dw, 6.95, 7.35, .7); addWall(dx + dw, B.x1 + .4, 6.95, 7.35, .7);
+  const postH = look.grandDoor ? 2.0 : 1.05;
+  for (const s of [-1, 1]) { g.add(at(rbox(.34, postH, .45, .06, trimM), dx + s * (dw + .05), postH / 2, 7.15)); g.add(at(sph(.2, '#ffd23f', 12, 10, look.grandDoor ? { e: '#ffd23f', ei: .6 } : undefined), dx + s * (dw + .05), postH + .15, 7.15)); }
+  const mat2 = new THREE.Mesh(PLANE, new THREE.MeshStandardMaterial({ color: look.carpet ? '#c62828' : look.trim, roughness: .9 })); mat2.rotation.x = -PI / 2; mat2.scale.set(dw * 1.8, look.carpet ? 2.6 : 1.2, 1); at(mat2, dx, .03, look.carpet ? 8.3 : 7.6); g.add(mat2);
+  if (look.carpet) for (const s of [-1, 1]) for (const z of [7.6, 9.3]) { g.add(at(cyl(.05, .07, .85, '#d4af37', 10), dx + s * (dw + .35), .42, z)); g.add(at(sph(.08, '#d4af37', 10, 8), dx + s * (dw + .35), .88, z)); }
+  // cửa sổ tường sau
+  const nWin = look.windows ?? 1;
+  if (nWin > 0) for (let x = B.x0 + 2.5; x <= B.x1 - 2.4; x += 7.5) {
+    const big = nWin > 1, ww = big ? 3.2 : 2.2, wh = big ? 1.4 : 1.0, wy = Math.min(H * .62, H - wh / 2 - .25);
+    g.add(at(box(ww, wh, .06, '#bfe6ff', { r: .15, m: .2 }), x, wy, -7.97));
+    g.add(at(box(ww + .2, .12, .12, trimM), x, wy - wh / 2 - .06, -7.95));
+    if (big) { g.add(at(box(ww + .2, .12, .12, trimM), x, wy + wh / 2 + .06, -7.95)); g.add(at(box(.08, wh, .08, trimM), x, wy, -7.94)); }
   }
-  // outside trees, lamps, buildings
-  const avoid = (x, z) => (Math.abs(z - 11.6) < 3.4 && Math.abs(x) < 40) || (x > B.x0 - 1.2 && x < B.x1 + 1.2 && z < 9.8 && z > -9.2) || (d.laneR && Math.abs(x - 12.4) < 2.4) || (d.laneL && Math.abs(x + 12.4) < 2.4);
-  for (let i = 0; i < 70; i++) { const x = (r() - .5) * 60, z = (r() - .5) * 50 - 2; if (avoid(x, z) || (Math.abs(z - 8.4) < 1.6)) continue; const t = buildTree(r, .8 + r() * .6); at(t, x, 0, z); t.rotation.y = r() * 6; g.add(t); }
-  for (const x of [-16, -7.5, 7.5, 16]) { if ((d.laneR && Math.abs(x - 12.4) < 4) || (d.laneL && Math.abs(x + 12.4) < 4)) continue; const l = buildLamp(); at(l, x, 0, 9.4); l.rotation.y = PI / 2; g.add(l); }
-  const bcols = ['#f6b26b', '#9fc5e8', '#b6d7a8', '#ea9999', '#d5a6bd', '#ffe599'];
-  for (let i = 0; i < 9; i++) { const w = 4 + r() * 3, h = 3 + r() * 6, x = -26 + i * 6.5, z = -16 - r() * 4; const b = rbox(w, h, 4, .1, pick(bcols)); at(b, x, h / 2, z); g.add(b); for (let k = 0; k < Math.floor(h / 1.6); k++) g.add(at(box(w * .7, .5, .05, '#dff3ff', { r: .2 }), x, 1 + k * 1.5, z + 2.02)); }
-  for (let i = 0; i < 5; i++) { const bench = new THREE.Group(); bench.add(at(rbox(1.4, .1, .45, .03, '#a0522d'), 0, .45, 0)); bench.add(at(rbox(1.4, .4, .08, .03, '#a0522d'), 0, .7, -.2)); bench.add(at(box(.08, .45, .4, '#555'), -.6, .22, 0)); bench.add(at(box(.08, .45, .4, '#555'), .6, .22, 0)); const bx = [-20, -14, 18, 24, 21][i]; if ((d.laneL && Math.abs(bx + 12.4) < 3) || (d.laneR && Math.abs(bx - 12.4) < 3)) continue; at(bench, bx, 0, 14.6); bench.rotation.y = PI; g.add(bench); }
+  // đèn tường
+  if (look.lights) for (let x = B.x0 + 1.2; x <= B.x1 - 1.2; x += 3.75) { g.add(at(box(.1, .3, .1, '#8d6e63'), x, H - .45, -7.95)); g.add(at(sph(.14, '#fff3c4', 10, 8, { e: '#ffe082', ei: .8 }), x, H - .25, -7.85)); }
+  // biển hiệu trên tường sau
+  const style = look.signStyle || 'board', glow = style === 'neon' || style === 'grand';
+  const sw = Math.min(fw * .55, style === 'grand' ? 13 : style === 'plain' ? 6 : 10), sh = sw * .16;
+  const stex = signTex(look.sign, look.signColor || look.trim, look.signText || '#fff');
+  const sign = new THREE.Mesh(PLANE, new THREE.MeshStandardMaterial({ map: stex, transparent: true, emissive: glow ? '#ffffff' : '#000000', emissiveMap: glow ? stex : null, emissiveIntensity: glow ? .35 : 0 }));
+  const sy = H + .95 + (style === 'grand' ? .3 : 0); sign.scale.set(sw, sh, 1); at(sign, cx, sy, -8.25); g.add(sign);
+  g.add(at(box(sw + .2, .2, .2, style === 'grand' ? '#d4af37' : '#555'), cx, sy - sh / 2 - .15, -8.3));
+  if (style === 'grand') { g.add(at(box(sw + .4, .14, .1, '#d4af37'), cx, sy + sh / 2 + .1, -8.28)); for (let i = 0; i <= 12; i++) g.add(at(sph(.08, '#fff8e1', 8, 6, { e: '#ffe082', ei: 1 }), cx - sw / 2 + sw * i / 12, sy + sh / 2 + .22, -8.24)); }
+  if (style === 'neon') g.add(at(box(sw + .14, sh + .14, .04, look.neon || '#ff4fa3', { e: look.neon || '#ff4fa3', ei: .9 }), cx, sy, -8.31));
+  // mái hiên sọc trước cửa
+  if (look.awning) {
+    const aw = new THREE.Group(), w = dw * 2 + 1.6;
+    for (const s of [-1, 1]) aw.add(at(cyl(.05, .05, 2.3, '#6d4c41', 8), s * (w / 2 - .1), 1.15, .8));
+    const n = 8; for (let i = 0; i < n; i++) { const p = box(w / n, .05, 1.3, i % 2 ? '#ffffff' : look.awning); at(p, -w / 2 + w / n * (i + .5), 2.3, .35); p.rotation.x = .3; aw.add(p); }
+    at(aw, dx, 0, 7.15); g.add(aw);
+  }
+  // cột trang trí mặt tiền
+  if (look.pillars) for (const x of [B.x0 - .2, dx - dw - .6, dx + dw + .6, B.x1 + .2]) { g.add(at(cyl(.22, .26, 2.4, look.pillars, 14), x, 1.2, 7.15)); g.add(at(box(.6, .18, .6, '#d4af37'), x, 2.45, 7.15)); }
+  // cờ hai bên ngoài cửa
+  if (look.flags) for (const s of [-1, 1]) { const x = dx + s * (dw + 2.6); g.add(at(cyl(.04, .04, 3.4, '#cfd8dc', 8), x, 1.7, 7.9)); g.add(at(box(.02, .55, .85, look.flags), x, 3.05, 8.35)); }
+  // đèn đường riêng của tiệm
+  if (look.lamps) for (const s of [-1, 1]) { const l = buildLamp(); at(l, dx + s * (dw + 1.6), 0, 7.75); l.rotation.y = s > 0 ? PI : 0; g.add(l); }
+  // chậu cây
+  const nPl = look.plants ?? 4, spots = [[B.x0 + .6, -7.4], [B.x1 - .6, -7.4], [B.x0 + .6, 6.4], [B.x1 - .6, 6.4]];
+  for (let x = B.x0 + 4; x < B.x1 - 3; x += 4) if (Math.abs(x - dx) > dw + 1.2) spots.push([x, 6.55]);
+  for (const [x, z] of spots.slice(0, nPl)) { const p = buildPlant(r, look.bigPlants); at(p, x, 0, z); g.add(p); }
+  // bồn hoa ngoài mặt tiền
+  if (look.planters) for (const s of [-1, 1]) { const x = dx + s * (dw + 3.4); g.add(at(rbox(2.2, .4, .5, .05, look.trim), x, .2, 7.55)); for (let i = 0; i < 5; i++) g.add(at(sph(.14, ['#ff5252', '#ffd23f', '#ff80ab', '#ffffff', '#ff5252'][i], 8, 6), x - .8 + i * .4, .48, 7.55)); }
 }

@@ -73,6 +73,7 @@ export function applyThemeUI() {
   document.querySelector('#loading .lp').textContent = STR('loadingIcon');
   document.querySelector('#loading h1').textContent = STR('title');
   document.querySelector('#mMap h2').textContent = '🗺️ ' + STR('chainTitle');
+  $('bMap').style.display = STORES.length > 1 ? '' : 'none';   // một cửa hàng duy nhất: không có bản đồ chi nhánh
   renderThemePicker();
 }
 // danh sách theme trong Cài đặt (lấy từ src/config.js)

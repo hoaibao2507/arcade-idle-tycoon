@@ -1,6 +1,6 @@
 import { THREE } from './three.js';
 import { $, canvas, clamp, fmt, mesh, PI, pick, PLANE, rand, scene, Sfx, T, time, V } from './core.js';
-import { BAL, PAD_UPG, QUESTS, starOf, STORES, STR, UPG } from './data.js';
+import { BAL, isStaged, PAD_UPG, planSteps, QUESTS, starOf, stepDone, STORES, STR, UPG } from './data.js';
 import { Consumer } from './entities.js';
 import { store, tick, travel } from './game.js';
 import { floatText } from './labels.js';
@@ -65,6 +65,7 @@ export function questProgress(q) {
     case 'complete': return [Math.floor(store.progress() * 100), 100];
     case 'expand': return [st.done ? 1 : 0, 1];
     case 'star': return [Math.min(q.n, starOf(st.rep)), q.n];
+    case 'stage': return [Math.min(q.n, st.stage || 0), q.n];
     default: return [Math.min(st.qp, q.n), q.n];
   }
 }
@@ -116,7 +117,8 @@ export function questTarget(q, out) {
   switch (q.type) {
     case 'unlock': { const z = S.uz[q.id]; if (z) return out.set(z.x, 0, z.z); const l = S.lockTiles['star:' + q.id]; return l ? out.set(l.mesh.position.x, 0, l.mesh.position.z) : null; }
     case 'level': { const z = S.uz['lv:' + q.id]; return z ? out.set(z.x, 0, z.z) : null; }
-    case 'expand': { const z = S.uz.expand; return z ? out.set(z.x, 0, z.z) : null; }
+    case 'expand': { const z = S.uz.expand || S.uz.finish; return z ? out.set(z.x, 0, z.z) : null; }
+    case 'stage': { const z = S.uz.stage; return z ? out.set(z.x, 0, z.z) : null; }
     case 'deliver': {
       if (t === q.item && P.stack.n > 0) { const sk = S.sinks.find(s => s.type === q.item && s.ent instanceof Consumer) || S.sinks.find(s => s.type === q.item); return sk ? out.set(sk.zone.x, 0, sk.zone.z) : null; }
       let so = null; for (const s of S.sources) if (s.type === q.item && (!so || s.stack.n > so.stack.n)) so = s; return so ? out.set(so.zone.x, 0, so.zone.z) : null;
@@ -217,11 +219,23 @@ export function updateHUD(dt) {
   const c = Math.floor(save.cash); if (c !== shownCash) { shownCash = c; $('cashv').textContent = fmt(c); }
   cashBumpT -= dt; $('cash').classList.toggle('bump', cashBumpT > 0);
   if ((time * 4 | 0) !== updateHUD._t) {
-    updateHUD._t = time * 4 | 0; const p = store.progress();
-    $('sname').textContent = store.def.icon + ' ' + store.def.name; $('sprog').style.width = (p * 100) + '%'; $('spct').textContent = store.st.done ? '✅' : Math.floor(p * 100) + '%';
+    updateHUD._t = time * 4 | 0; const g = stageInfo(), p = g ? g.k : store.progress();
+    $('sname').textContent = g ? `${g.icon} ${g.name}` : store.def.icon + ' ' + store.def.name; $('sprog').style.width = (p * 100) + '%'; $('spct').textContent = store.st.done ? '✅' : Math.floor(p * 100) + '%';
     if (panelPad) renderPanel(true);
   }
   updateRepHUD(dt);
+}
+// giai đoạn hiện tại của cửa hàng theo giai đoạn: tên, biểu tượng, tiến độ các bước của giai đoạn này
+export function stageInfo(S = store) {
+  const d = S.def; if (!isStaged(d)) return null;
+  const s = S.stage(), steps = planSteps(d).filter(x => x.seg === s), sg = d.stages[s];
+  const done = steps.filter(x => stepDone(x, S.st)).length;
+  return { s, n: d.stages.length, name: sg.name, icon: sg.icon || d.icon, steps, done, k: steps.length ? done / steps.length : 1 };
+}
+// cấp tối đa của nâng cấp bản thân / nhân sự ở giai đoạn hiện tại (mở dần theo giai đoạn)
+export function upgMax(k) {
+  const u = UPG[k], d = store.def; if (!isStaged(d)) return u.max;
+  return Math.min(u.max, Math.ceil(u.max * (store.stage() + 1) / d.stages.length));
 }
 export let toastT = null;
 export function toast(msg) { const el = $('toast'); el.innerHTML = msg; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 2200); }
@@ -231,15 +245,17 @@ export function closePanel() { panelPad = null; $('panel').classList.remove('on'
 export function renderPanel(soft) {
   if (!panelPad) return; const st = store.st, list = PAD_UPG[panelPad.kind];
   const html = list.map(k => {
-    const u = UPG[k], l = st.upg[k], mx = l >= u.max, cost = mx ? 0 : upgCost(k), can = !mx && save.cash >= cost;
+    const u = UPG[k], l = st.upg[k], mx = l >= u.max, capped = !mx && l >= upgMax(k), cost = mx ? 0 : upgCost(k), can = !mx && !capped && save.cash >= cost;
     let dots = ''; for (let i = u.start; i < u.max; i++) dots += `<i class="${i < l ? 'on' : ''}"></i>`;
-    return `<div class="ur"><div class="ui">${u.icon}</div><div class="um"><div class="un">${u.name} <span style="color:#999;font-size:13px">Lv${l}</span></div><div class="ud">${u.desc(l)}${mx ? '' : ' → <b style="color:#1fa04a">' + u.desc(l + 1) + '</b>'}</div><div class="dots">${dots}</div></div><button class="buy ${mx ? 'mx' : can ? '' : 'no'}" data-k="${k}">${mx ? 'TỐI ĐA' : `<span class="coin s">$</span>${fmt(cost)}`}</button></div>`;
+    return `<div class="ur"><div class="ui">${u.icon}</div><div class="um"><div class="un">${u.name} <span style="color:#999;font-size:13px">Lv${l}</span></div><div class="ud">${u.desc(l)}${mx ? '' : ' → <b style="color:#1fa04a">' + u.desc(l + 1) + '</b>'}</div><div class="dots">${dots}</div></div><button class="buy ${mx ? 'mx' : capped ? 'mx lock' : can ? '' : 'no'}" data-k="${k}">${mx ? 'TỐI ĐA' : capped ? '🔒 Giai đoạn sau' : `<span class="coin s">$</span>${fmt(cost)}`}</button></div>`;
   }).join('');
   const el = $('pList'); if (el._h === html) return; el._h = html; el.innerHTML = html;
 }
 $('pList').addEventListener('click', e => {
   const b = e.target.closest('.buy'); if (!b) return; const k = b.dataset.k, u = UPG[k], st = store.st;
-  if (st.upg[k] >= u.max) return; const cost = upgCost(k);
+  if (st.upg[k] >= u.max) return;
+  if (st.upg[k] >= upgMax(k)) { toast('🔒 Nâng cấp cửa hàng lên giai đoạn sau để mở thêm cấp'); return; }
+  const cost = upgCost(k);
   if (save.cash < cost) { Sfx.play('err'); b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); return; }
   save.cash -= cost; st.upg[k]++; Sfx.play(k === 'hire' ? 'hire' : 'buy'); confetti(P.pos.x, 2, P.pos.z, 16, .7);
   if (k === 'hire') { store.addStaff(true); toast('🧑‍🍳 Nhân viên mới đã vào làm!'); }

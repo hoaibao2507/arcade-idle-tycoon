@@ -19,7 +19,7 @@ import { Zone } from './zones.js';
    ===================================================================== */
 export const EVENTS = [
   { k: 'rush', icon: '⏰', name: 'Giờ cao điểm', star: 0, dur: 45, rep: 15, reward: 60, desc: n => `Khách kéo đến! Bán ${n} món trước khi hết giờ` },
-  { k: 'coins', icon: '🪙', name: 'Mưa xu vàng', star: 0, dur: 22, rep: 10, reward: 30, desc: n => `Nhặt ${n} đồng xu rơi khắp tiệm` },
+  { k: 'coins', icon: '💰', name: 'Mưa xu vàng', star: 0, dur: 22, rep: 10, reward: 30, desc: n => `Nhặt ${n} đồng xu rơi khắp tiệm` },
   { k: 'party', icon: '🎉', name: 'Đơn đặt tiệc', star: 1, dur: 75, rep: 25, reward: 0, desc: (n, it) => `Mang ${n} ${it} tới bàn tiệc` },
   { k: 'fix', icon: '🔧', name: 'Máy quá tải', star: 1, dur: 40, rep: 15, reward: 40, desc: (n, it) => `${it} bị hỏng! Đứng cạnh máy để sửa` },
   { k: 'critic', icon: '🧐', name: 'Nhà phê bình', star: 2, dur: 55, rep: 40, reward: 80, desc: () => 'Phục vụ nhà phê bình trước khi hết giờ (trả x3)' },
@@ -116,9 +116,13 @@ const SETUP = {
   rush: {
     can: S => S.consumers.some(c => c.availTypes().length),
     start(S, ev) {
+      // năng lực = min(tốc độ máy gốc, tốc độ các trạm làm ra MÓN BÁN ĐƯỢC) – chuỗi nhiều tầng (vd lắp ráp) chậm hơn máy gốc
       let rate = 0; for (const p of producers()) rate += 1 / LV[p.lk].iv[p.level];
+      const sold = new Set(S.consumers.flatMap(c => c.def.acc)); let sellRate = 0;
+      for (const so of S.sources) if (sold.has(so.type) && so.ent.lk) sellRate += 1 / LV[so.ent.lk].iv[so.ent.level];
+      if (sellRate > 0) rate = Math.min(rate, sellRate);
       const nCons = S.consumers.filter(c => c.availTypes().length).length;
-      ev.goal = clamp(Math.round(Math.min(rate * ev.def.dur * .55, nCons * 22)), 8, 150);
+      ev.goal = clamp(Math.round(Math.min(rate * ev.def.dur * .55, nCons * 22) * (ev.def.goalMul ?? 1)), 4, 150);   // goalMul: theme chỉnh độ khó
       S.spawnMul = .4; for (const c of S.consumers) c.spawnT = Math.min(c.spawnT, .4);
     },
     update() { },
@@ -155,20 +159,23 @@ const SETUP = {
     can: S => !!mainItem() && !!freeSpot(1.6),
     start(S, ev) {
       const it = mainItem(), sp = freeSpot(1.6); if (!it || !sp) return false;
-      const n = clamp(Math.round(playerCapAt(S.st.upg.cap) * 1.6), 6, 30);
+      const n = clamp(Math.round(playerCapAt(S.st.upg.cap) * 1.6 * (ev.def.goalMul ?? 1)), 4, 30);
       ev.goal = n; ev.item = it; ev.itemName = ITEM[it].name; ev.x = sp.x; ev.z = sp.z;
       ev.bonus = Math.round(n * ITEM[it].price * profitMul(S.st.upg.profit) * 4 / (1 + S.progress()));
       const g = new THREE.Group(); g.position.set(sp.x, 0, sp.z);
-      g.add(at(cyl(.7, .7, .08, '#fff4f4', 24), 0, .74, 0)); g.add(at(cyl(.74, .78, .36, '#ff6b9a', 24), 0, .55, 0)); g.add(at(cyl(.08, .14, .7, '#8d6e63', 10), 0, .35, 0));
+      // theme có thể tự dựng chỗ nhận hàng: events.party.model = () => ({ g, top })
+      const cm = ev.def.model ? ev.def.model() : null; let top = .78;
+      if (cm) { g.add(cm.g); top = cm.top; }
+      else { g.add(at(cyl(.7, .7, .08, '#fff4f4', 24), 0, .74, 0)); g.add(at(cyl(.74, .78, .36, '#ff6b9a', 24), 0, .55, 0)); g.add(at(cyl(.08, .14, .7, '#8d6e63', 10), 0, .35, 0)); }
       const cols = ['#ff5252', '#ffd23f', '#4c9bff', '#5ee36a', '#c56cf0'];
       ev.balloons = [];
-      for (let i = 0; i < 5; i++) {
+      for (let i = 0; i < (cm ? 0 : 5); i++) {
         const a = i / 5 * PI * 2, b = new THREE.Group(); at(b, Math.cos(a) * .62, 0, Math.sin(a) * .62);
         b.add(at(mesh(new THREE.CylinderGeometry(.006, .006, 1.2, 4), mat('#ffffff'), false), 0, 1.4, 0)); b.add(at(sph(.2, cols[i], 14, 10), 0, 2.1, 0));
         g.add(b); ev.balloons.push(b);
       }
       S.group.add(g); popIn(g); ev.g = g; ringBurst(sp.x, sp.z, '#ff6b9a', 3);
-      ev.stack = new Stack(g, { type: it, pos: V(0, .78, 0), cap: n, grid: gridFor(it) });
+      ev.stack = new Stack(g, { type: it, pos: V(0, top, 0), cap: n, grid: gridFor(it) });
       ev.zone = new Zone(S, 'drop', sp.x, sp.z, 2.6, 2.6, { deco: 'drop' }); ev.zone.sinkFor = t => t === it ? ev.stack : null;
       ev.obs = { x0: sp.x - .5, x1: sp.x + .5, z0: sp.z - .5, z1: sp.z + .5 }; S.obstacles.push(ev.obs); S.rebuildNav();
       ev.lbl = new Label('', 'c', o => o.set(sp.x, 2.7, sp.z), S);
@@ -211,15 +218,25 @@ const SETUP = {
     start(S, ev) {
       const list = S.consumers.filter(c => c.availTypes().length && (c.kind === 'walker' || c.queue.length < c.maxQ()));
       const cons = list.find(c => c.kind === 'walker') || list[0]; if (!cons) return false;
-      S.spawnClient(cons, cons.availTypes()); const c = cons.queue[cons.queue.length - 1];
-      // khách đi bộ được "chen" lên vị trí thứ 2 (xe thì phải xếp cuối làn)
-      if (cons.kind === 'walker' && cons.queue.length > 2) { cons.queue.pop(); cons.queue.splice(1, 0, c); }
+      const c = S.spawnClient(cons, cons.availTypes());
+      // khách đi bộ được "chen" lên vị trí thứ 2 (xe thì phải xếp cuối làn; khách phòng trưng bày chen khi ra quầy)
+      if (cons.kind === 'walker' && cons.queue.length > 2 && cons.queue[cons.queue.length - 1] === c) { cons.queue.pop(); cons.queue.splice(1, 0, c); }
       c.critic = true; ev.client = c; ev.goal = 1;
       ev.lbl = new Label('<div class="crit">🧐</div>', 'c', o => c.payPos(o).setY(3.05), S);
     },
     update(S, ev) { ev.lbl.show(!ev.client.paid); },
     end(S, ev) { if (ev.client) ev.client.critic = false; ev.lbl.remove(); },
-    target: cashTarget,
+    // khách phòng trưng bày đang chờ ở bục hết hàng -> chỉ đường đi lấy đúng món đó
+    target(S, ev, out) {
+      const c = ev.client, t = c && c.want;
+      if (t && c.c.displays) {
+        const d = c.c.displays[t], st = P.stack;
+        if (d.stack.n > 0 || (st.curType() === t && st.n > 0)) return out.set(d.zone.x, 0, d.zone.z);
+        let so = null; for (const s of S.sources) if (s.type === t && (!so || s.stack.n > so.stack.n)) so = s;
+        return so ? out.set(so.zone.x, 0, so.zone.z) : out.set(d.zone.x, 0, d.zone.z);
+      }
+      return cashTarget(S, ev, out);
+    },
   },
 };
 // làn khói nhỏ bốc lên (máy hỏng)

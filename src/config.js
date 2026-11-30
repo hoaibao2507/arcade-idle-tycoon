@@ -9,6 +9,6 @@ export const GAME_CONFIG = {
   defaultTheme: 'pizza',
   themes: [
     { id: 'pizza', name: 'Tiệm Pizza', icon: '🍕' },
-    { id: 'coffee', name: 'Quán Cà Phê', icon: '☕' },
+    { id: 'furniture', name: 'Xưởng Nội Thất', icon: '🛋️' },
   ],
 };

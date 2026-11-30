@@ -24,6 +24,23 @@ export function addLedge(g) { const ledge = rbox(1.3, .1, .56, .03, '#b8c4ca', {
    trả về { g: Group, bar: progressBar, setLevel(l), tick?(time, full), proc?: Object3D }
    Kích thước chuẩn: rộng 1.9, sâu ~1.4 (+ gờ phía trước), mặt trước hướng +z.            */
 
+/* ---- Diện mạo theo cấp ----
+   tiers(g, [f1, f2, f3]): f_l(group) dựng thêm chi tiết của cấp l (cộng dồn: cấp 3 có cả chi tiết cấp 1, 2).
+   Trả về hàm set(l) để bật/tắt. Dùng trong setLevel của model để nâng cấp THAY ĐỔI HÌNH DÁNG chứ không chỉ màu. */
+export function tiers(g, builders) {
+  const groups = [null, ...builders].map(b => { if (!b) return null; const t = new THREE.Group(); b(t); t.visible = false; g.add(t); return t; });
+  return l => groups.forEach((t, i) => { if (t) t.visible = i <= l; });
+}
+const GOLD = { m: .7, r: .25 }, CHROME = { m: .8, r: .2 };
+// bộ chi tiết chung cho máy dạng hộp (rộng w, cao h, mặt trước ở z = fz, tâm thân máy ở z = cz)
+export function boxTiers(g, w, h, fz, cz, accent = '#ffffff') {
+  return tiers(g, [
+    t => { t.add(at(box(w + .06, .12, .9, '#37474f'), 0, .06, cz)); for (const s of [-1, 1]) t.add(at(box(.05, h * .7, .5, accent), s * (w / 2 + .02), h * .5, cz)); t.add(at(box(w * .5, .16, .12, '#fff8e1', { e: '#ffe082', ei: .7 }), 0, h + .1, fz - .12)); },
+    t => { t.add(at(rbox(w + .1, .1, 1.04, .03, '#cfd8dc', CHROME), 0, h + .02, cz)); t.add(at(box(w * .86, .05, .03, '#4dd0e1', { e: '#4dd0e1', ei: 1 }), 0, h * .32, fz + .01)); for (const s of [-1, 1]) t.add(at(cyl(.07, .07, .35, '#b0bec5', 10, CHROME), s * (w / 2 - .12), h + .22, cz - .2)); },
+    t => { t.add(at(box(w + .14, .07, 1.08, '#d4af37', GOLD), 0, h + .1, cz)); for (const s of [-1, 1]) for (const z of [-1, 1]) t.add(at(box(.07, h, .07, '#d4af37', GOLD), s * (w / 2 + .02), h / 2, cz + z * .5)); t.add(at(mesh(new THREE.OctahedronGeometry(.16, 0), mat('#ffd23f', { e: '#ffb300', ei: .6 })), 0, h + .42, cz)); },
+  ]);
+}
+
 // Máy dạng tủ đứng (máy nước, máy cà phê, máy kem…)
 export function buildMachine(o = {}) {
   const g = new THREE.Group(), cols = levelColors(o.color || '#e53935', o.levelColors);
@@ -31,8 +48,9 @@ export function buildMachine(o = {}) {
   if (o.label) { const panel = mesh(PLANE, new THREE.MeshStandardMaterial({ map: textTex(o.label, 256, 128, o.panel || '#ffffff', o.labelColor || cols[0], o.labelSize || 70) })); panel.scale.set(1.05, .5, 1); at(panel, 0, 1.4, .305); g.add(panel); }
   for (const x of [-.35, 0, .35]) g.add(at(cyl(.05, .04, .16, '#9e9e9e'), x, 1.0, .25));
   addLedge(g); g.add(at(box(1.2, .06, .3, '#424242'), 0, .5, .32));
+  const tier = boxTiers(g, 1.4, 1.75, .3, -.2, o.accent || '#ffffff');
   const bar = progressBar(g, 2.15, 1.0);
-  return { g, base: body, bar, setLevel(l) { body.material.color.set(cols[l]); } };
+  return { g, base: body, bar, setLevel(l) { body.material.color.set(cols[l]); tier(l); } };
 }
 // Tủ kính trưng bày (bánh ngọt, kem…): 2 kệ, trang trí bằng chính item
 export function buildDisplayCase(o = {}) {
@@ -41,8 +59,9 @@ export function buildDisplayCase(o = {}) {
   const glass = mesh(PLANE, new THREE.MeshStandardMaterial({ color: '#d6f3ff', transparent: true, opacity: .55, roughness: .1 }), false); glass.scale.set(1.1, 1.0, 1); at(glass, 0, 1.0, .305); g.add(glass);
   for (const y of [.65, 1.05]) { g.add(at(box(1.1, .04, .6, '#ffffff'), 0, y, -.05)); if (o.item) for (const x of [-.32, 0, .32]) { const it = buildItem(o.item); at(it, x, y + .02, 0); it.scale.setScalar(.8); g.add(it); } }
   addLedge(g);
+  const tier = boxTiers(g, 1.4, 1.6, .3, -.2, o.accent || '#ffffff');
   const bar = progressBar(g, 2.05, 1.0);
-  return { g, base: body, bar, setLevel(l) { body.material.color.set(cols[l]); } };
+  return { g, base: body, bar, setLevel(l) { body.material.color.set(cols[l]); tier(l); } };
 }
 // Bàn chế biến cho converter: input bên trái, output bên phải, item đang làm ở giữa (proc)
 export function buildWorkbench(o = {}) {
@@ -51,16 +70,59 @@ export function buildWorkbench(o = {}) {
   for (const x of [-1, 1]) for (const z of [-.4, .4]) g.add(at(box(.08, .8, .08, '#8d6e63'), x, .4, z));
   if (o.decor !== false) { g.add(at(box(.6, .07, .42, o.decorColor || '#c99556'), 0, .93, -.28)); g.add(at(box(.6, .07, .42, o.decorColor2 || '#d9a766'), 0, .99, -.28)); }
   const proc = buildItem(o.output); at(proc, 0, .9, .12); proc.visible = false; g.add(proc);
+  const tier = tiers(g, [
+    t => { t.add(at(box(2.0, .05, .8, '#8d6e63'), 0, .3, 0)); for (const x of [-.6, -.2, .2, .6]) t.add(at(box(.3, .18, .3, '#d7a86e'), x, .42, 0)); },   // kệ dưới chứa đồ
+    t => { t.add(at(box(2.0, .7, .05, '#eceff1'), 0, 1.25, -.48)); t.add(at(cyl(.02, .02, .6, '#78909c', 6), 0, 1.6, -.2)); t.add(at(cyl(.18, .1, .14, '#455a64', 12), 0, 1.3, -.05)); t.add(at(sph(.07, '#fff8e1', 8, 6, { e: '#ffe082', ei: 1 }), 0, 1.22, -.05)); },   // vách sau + đèn
+    t => { t.add(at(rbox(2.3, .1, 1.08, .03, '#cfd8dc', CHROME), 0, .93, 0)); t.add(at(box(2.34, .05, .05, '#d4af37', GOLD), 0, .99, .53)); },   // mặt inox viền vàng
+  ]);
   const bar = progressBar(g, 1.75, 1.2);
-  return { g, base: top, proc, bar, setLevel(l) { top.material.color.set(cols[l]); } };
+  return { g, base: top, proc, bar, setLevel(l) { top.material.color.set(cols[l]); tier(l); } };
 }
-// Chọn model cho trạm từ khai báo của theme
-export function makeStationModel(st, def) {
+// Bàn lắp ráp (assembler): khay nguyên liệu bên trái (2 hàng), sản phẩm đang ráp ở giữa, thành phẩm bên phải.
+// Trả thêm: slots[] (chỗ từng loại nguyên liệu), procX, outX, W (bề rộng – để đặt ô bỏ/lấy hàng hai bên)
+export function buildAssembly(o = {}) {
+  const n = (o.inputs || []).length || 1, cols = Math.ceil(n / 2), W = 1.65 + cols * .75;
+  const g = new THREE.Group(), lc = levelColors(o.color || '#c8a27a', o.levelColors);
+  const top = rbox(W, .12, 1.0, .04, mat(lc[0])); top.material = top.material.clone(); at(top, 0, .84, 0); g.add(top);
+  for (const x of [-W / 2 + .1, W / 2 - .1]) for (const z of [-.4, .4]) g.add(at(box(.09, .8, .09, o.legColor || '#6d4c41'), x, .4, z));
+  g.add(at(box(W - .2, .06, .8, o.legColor || '#6d4c41'), 0, .2, 0));   // kệ dưới
+  // giá treo dụng cụ phía sau
+  g.add(at(box(W - .3, .7, .05, o.boardColor || '#e9d8bf'), 0, 1.25, -.48));
+  for (let i = 0; i < 3; i++) { const x = -W / 2 + .5 + i * (W - 1) / 2; g.add(at(box(.06, .3, .03, '#455a64'), x, 1.3, -.44)); g.add(at(box(.2, .08, .05, o.toolColor || '#e53935'), x, 1.45, -.43)); }
+  const slots = []; for (let i = 0; i < n; i++) slots.push({ x: -W / 2 + .45 + Math.floor(i / 2) * .75, z: i % 2 ? .28 : -.2 });
+  const procX = -W / 2 + .45 + cols * .75 + .1, outX = W / 2 - .42;
+  const proc = buildItem(o.output); at(proc, procX, .9, .12); proc.visible = false; g.add(proc);
+  const tier = tiers(g, [
+    t => { for (const x of [-W / 2 + .25, W / 2 - .25]) { t.add(at(box(.16, .14, .22, '#455a64'), x, .97, .38)); t.add(at(cyl(.02, .02, .3, '#90a4ae', 6), x, .97, .52)); } },   // ê-tô kẹp
+    t => { t.add(at(cyl(.025, .025, .9, '#78909c', 6), W / 2 - .2, 1.3, -.4)); t.add(at(box(.5, .06, .06, '#78909c'), W / 2 - .42, 1.74, -.4)); t.add(at(cyl(.16, .08, .14, '#ffb300', 12), W / 2 - .65, 1.66, -.4)); },   // đèn kẹp bàn
+    t => { t.add(at(box(W + .06, .05, .05, '#d4af37', GOLD), 0, .92, .52)); t.add(at(box(W + .06, .05, .05, '#d4af37', GOLD), 0, .92, -.52)); t.add(at(box(W - .3, .08, .06, '#d4af37', GOLD), 0, 1.62, -.47)); },   // viền vàng
+  ]);
+  const bar = progressBar(g, 1.85, 1.2);
+  return { g, base: top, proc, bar, slots, procX, outX, W, setLevel(l) { top.material.color.set(lc[l]); tier(l); } };
+}
+// Bục trưng bày (phòng trưng bày): đế tròn + biển tên món
+export function buildPodium(trim, name) {
+  const g = new THREE.Group(), cols = ['#f3ece2', '#e3f2fd', '#ede7f6', '#fff3c4'];
+  const base = cyl(.72, .78, .2, cols[0], 28); base.material = base.material.clone(); at(base, 0, .1, 0); g.add(base);
+  g.add(at(cyl(.8, .8, .05, trim, 28), 0, .025, 0));
+  const rug = cyl(.6, .6, .02, '#ffffff', 28); at(rug, 0, .21, 0); g.add(rug);
+  const plate = mesh(PLANE, new THREE.MeshStandardMaterial({ map: textTex(name || '', 256, 64, trim, '#ffffff', 34) }), false);
+  plate.scale.set(.9, .22, 1); plate.rotation.x = -.5; at(plate, 0, .25, .78); g.add(plate);
+  const tier = tiers(g, [
+    t => { for (let i = 0; i < 10; i++) { const a = i / 10 * PI * 2; t.add(at(sph(.04, '#fff8e1', 6, 4, { e: '#ffe082', ei: 1 }), Math.cos(a) * .76, .2, Math.sin(a) * .76)); } },
+    t => { t.add(at(cyl(.03, .03, 1.6, '#455a64', 6), -.85, .8, -.6)); t.add(at(cyl(.12, .06, .2, '#263238', 10), -.75, 1.6, -.5)); },
+    t => { t.add(at(cyl(.82, .82, .06, '#d4af37', 28, GOLD), 0, .06, 0)); },
+  ]);
+  return { g, top: .22, setLevel(l) { base.material.color.set(cols[l] || cols[0]); tier(l); } };
+}
+// Chọn model cho trạm từ khai báo của theme (extra: dữ liệu thêm, vd danh sách nguyên liệu của bàn lắp ráp)
+export function makeStationModel(st, def, extra = {}) {
   const m = st.model;
-  if (typeof m === 'function') return m(def, st);
-  const o = Object.assign({}, m, { item: def.item || st.item, output: def.output || st.output });
+  if (typeof m === 'function') return m(def, st, extra);
+  const o = Object.assign({}, m, extra, { item: def.item || st.item, output: def.output || st.output });
   if (o.type === 'display') return buildDisplayCase(o);
   if (o.type === 'workbench') return buildWorkbench(o);
+  if (o.type === 'assembly' || st.role === 'assembler') return buildAssembly(o);
   return buildMachine(o);
 }
 export function buildCounter(n, vip, trim) {
@@ -75,7 +137,13 @@ export function buildCounter(n, vip, trim) {
   g.add(reg);
   const slots = [];
   if (n === 1) slots.push({ x: -.45, y: 1.03, z: 0, cols: 2 }); else for (let i = 0; i < n; i++) slots.push({ x: -1.25 + i * .78, y: 1.03, z: 0, cols: 1 });
-  return { g, slots, base, setLevel(l) { if (!vip) base.material.color.set(['#b5713f', '#8d5a3b', '#546e7a', '#b8902c'][l]); } };
+  // quầy lớn dần theo cấp: kính chắn + bảng menu đứng → mặt đá + đèn thả → bảng menu LED + viền vàng
+  const tier = tiers(g, [
+    t => { t.add(at(box(Wd - .7, .38, .03, '#d6f3ff', { op: .45 }), -.2, 1.25, .38)); const st = new THREE.Group(); st.add(at(box(.05, .5, .05, '#5d4037'), 0, .25, 0)); st.add(at(box(.5, .4, .04, '#263238'), 0, .62, 0)); st.add(at(box(.42, .04, .045, '#ffd23f'), 0, .72, 0)); st.add(at(box(.42, .04, .045, '#ffffff'), 0, .6, 0)); at(st, -Wd / 2 - .35, 0, .3); t.add(st); },
+    t => { t.add(at(rbox(Wd + .2, .06, 1.08, .03, vip ? '#f5f0e6' : '#eceff1', { r: .3 }), 0, 1.05, 0)); for (const x of [-Wd / 3, Wd / 3]) { t.add(at(cyl(.012, .012, 1.3, '#424242', 4), x, 2.2, 0)); t.add(at(cyl(.2, .08, .2, trim, 14), x, 1.5, 0)); t.add(at(sph(.07, '#fff8e1', 8, 6, { e: '#ffe082', ei: 1 }), x, 1.4, 0)); } },
+    t => { t.add(at(box(Wd + .22, .05, .05, '#d4af37', GOLD), 0, .99, .52)); t.add(at(box(Wd + .22, .05, .05, '#d4af37', GOLD), 0, .2, .47)); const mb = new THREE.Group(); for (const x of [-1.1, 1.1]) mb.add(at(box(.06, 1.9, .06, '#37474f'), x, .95, 0)); mb.add(at(box(2.4, .75, .06, '#1a1a2e'), 0, 1.75, 0)); for (let i = 0; i < 3; i++) mb.add(at(box(.6, .5, .065, ['#ff7043', '#ffd23f', '#4dd0e1'][i], { e: ['#ff7043', '#ffd23f', '#4dd0e1'][i], ei: .5 }), -.75 + i * .75, 1.75, 0)); at(mb, 0, 0, -.75); t.add(mb); },
+  ]);
+  return { g, slots, base, setLevel(l) { if (!vip) base.material.color.set(['#b5713f', '#8d5a3b', '#546e7a', '#b8902c'][l]); tier(l); } };
 }
 export function buildBooth(signText, trim, n) {
   const g = new THREE.Group();
@@ -88,9 +156,16 @@ export function buildBooth(signText, trim, n) {
   const sign = mesh(PLANE, new THREE.MeshStandardMaterial({ map: textTex(signText || 'SHOP', 320, 96, '#ffffff', trim, 50), transparent: true }), false);
   sign.scale.set(1.5, .45, 1); sign.rotation.y = 0; at(sign, 0, 2.8, .2); g.add(sign);
   const slots = n === 1 ? [{ x: 0, y: 1.08, z: 0, cols: 2 }] : [{ x: -.35, y: 1.08, z: 0, cols: 1 }, { x: .35, y: 1.08, z: 0, cols: 1 }];
-  return { g, slots, base, setLevel(l) { base.material.color.set(['#eceff1', '#b3e5fc', '#c5e1a5', '#ffe082'][l]); } };
+  const tier = tiers(g, [
+    t => { const mb = new THREE.Group(); mb.add(at(box(.06, 1.3, .06, '#37474f'), 0, .65, 0)); mb.add(at(box(.9, .6, .05, '#263238'), 0, 1.45, 0)); for (let i = 0; i < 3; i++) mb.add(at(box(.7, .08, .055, '#ffd23f'), 0, 1.3 + i * .14, 0)); at(mb, -1.1, 0, 1.0); t.add(mb); },
+    t => { for (let i = 0; i < 6; i++) t.add(at(sph(.05, '#fff8e1', 6, 4, { e: '#ffe082', ei: 1 }), -.8 + i * .32, 2.38, .95)); t.add(at(rbox(1.9, .08, 1.6, .03, trim), 0, 2.62, .2)); },
+    t => { t.add(at(box(1.84, .06, .06, '#d4af37', GOLD), 0, 2.55, .95)); t.add(at(box(1.6, .5, .04, '#ff4fa3', { e: '#ff4fa3', ei: .6 }), 0, 3.15, .18)); },
+  ]);
+  return { g, slots, base, setLevel(l) { base.material.color.set(['#eceff1', '#b3e5fc', '#c5e1a5', '#ffe082'][l]); tier(l); } };
 }
-export function buildTable(vip) {
+// tier: 0 bàn nhựa tròn · 1 bàn gỗ vuông · 2 khăn trải ca-rô + lọ hoa · 3 khăn trắng, viền vàng, nến, ghế bọc nệm
+export function buildTable(vip, tier = 0) {
+  if (vip || tier > 0) return buildTableTier(vip ? 3 : tier, vip);
   const g = new THREE.Group();
   g.add(at(cyl(.55, .55, .07, vip ? '#f5f0e6' : '#ffffff', 26), 0, .74, 0));
   if (vip) g.add(at(cyl(.57, .57, .03, '#8e2443', 26), 0, .72, 0));
@@ -100,6 +175,24 @@ export function buildTable(vip) {
     c.add(at(rbox(.5, .08, .5, .03, vip ? '#8e2443' : '#e67e22'), 0, .45, 0));
     c.add(at(rbox(.08, .55, .5, .03, vip ? '#8e2443' : '#e67e22'), .22 * s, .72, 0));
     c.add(at(cyl(.04, .04, .42, '#444444', 6), 0, .21, 0));
+  }
+  return { g };
+}
+function buildTableTier(t, vip) {
+  const g = new THREE.Group();
+  const top = t === 1 ? rbox(1.1, .07, 1.1, .02, '#a1785a') : rbox(1.15, .07, 1.15, .02, '#ffffff'); at(top, 0, .74, 0); g.add(top);
+  if (t === 2) { g.add(at(box(1.22, .02, 1.22, '#e53935'), 0, .785, 0)); for (let i = 0; i < 3; i++) { g.add(at(box(1.23, .021, .14, '#ffffff'), 0, .787, -.4 + i * .4)); g.add(at(box(.14, .022, 1.23, '#ffffff'), -.4 + i * .4, .788, 0)); } }
+  if (t >= 3) { g.add(at(box(1.24, .2, 1.24, '#fafafa'), 0, .68, 0)); g.add(at(box(1.26, .03, 1.26, '#d4af37', GOLD), 0, .6, 0)); }
+  for (const x of [-.45, .45]) for (const z of [-.45, .45]) g.add(at(box(.07, .72, .07, t === 1 ? '#6d4c41' : '#3e2723'), x, .36, z));
+  if (t === 2) { g.add(at(cyl(.06, .05, .16, '#4fc3f7', 10), .3, .86, .3)); g.add(at(sph(.07, '#ff5252', 8, 6), .3, .97, .3)); }
+  if (t >= 3) { g.add(at(cyl(.05, .07, .05, '#d4af37', 10, GOLD), .32, .8, .32)); g.add(at(cyl(.025, .025, .18, '#fffde7', 8), .32, .9, .32)); g.add(at(sph(.04, '#ffcc80', 8, 6, { e: '#ffb300', ei: 1 }), .32, 1.01, .32)); }
+  const seatC = vip ? '#8e2443' : t === 1 ? '#8d6e63' : t === 2 ? '#c62828' : '#5d4037', backH = t >= 3 ? .8 : .55;
+  for (const s of [-1, 1]) {
+    const c = new THREE.Group(); at(c, .95 * s, 0, 0); g.add(c);
+    c.add(at(rbox(.5, .1, .5, .03, seatC), 0, .46, 0));
+    c.add(at(rbox(.08, backH, .5, .03, seatC), .22 * s, .46 + backH / 2, 0));
+    for (const x of [-.18, .18]) for (const z of [-.18, .18]) c.add(at(box(.05, .42, .05, '#3e2723'), x, .21, z));
+    if (t >= 3) c.add(at(box(.09, .04, .52, '#d4af37', GOLD), .22 * s, .46 + backH, 0));
   }
   return { g };
 }

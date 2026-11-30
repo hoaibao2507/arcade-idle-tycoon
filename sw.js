@@ -7,7 +7,7 @@
    Thêm file mới vào src/ thì nên thêm vào PRECACHE (không bắt buộc: file nào
    đã được tải lúc online cũng tự được lưu lại).
    ===================================================================== */
-const CACHE = 'arcade-idle-v1';
+const CACHE = 'arcade-idle-v2';
 const THREE = 'https://cdn.jsdelivr.net/npm/three@0.170.0/';
 
 const PRECACHE = [
@@ -23,7 +23,7 @@ const PRECACHE = [
     'meta', 'models', 'nav', 'player', 'save', 'stack', 'store', 'systems', 'three', 'workers', 'zones']
     .map(f => `src/engine/${f}.js`),
   'src/themes/pizza/theme.js',
-  'src/themes/coffee/theme.js',
+  'src/themes/furniture/theme.js',
   THREE + 'build/three.module.js',
   THREE + 'examples/jsm/geometries/RoundedBoxGeometry.js',
 ];

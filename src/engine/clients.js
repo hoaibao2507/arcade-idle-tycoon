@@ -31,6 +31,7 @@ export class Customer {
   get z() { return this.h.root.position.z; }
   ready() { return this.state === 'queue' && this.c.queue[0] === this && this.w.arrived && (!this.dine || this.seat); }
   payPos(o) { return o.copy(this.h.root.position).setY(1.3); }
+  bubble() { return bubbleHTML(this); }
   receive(m, t) { this.need[t]--; this.pending++; launch(m, this.stack, { dur: .3, arc: .6, done: () => { this.pending--; } }); }
   onPaid() {
     this.bub.show(false);
@@ -53,7 +54,7 @@ export class Customer {
       const front = i === 0 && this.w.arrived;
       this.bub.show(front || this.wait > 20);
       if (front && this.dine && !this.seat) this.bub.set('<div class="bub seat"><span class="it">🪑<b>?</b></span></div>');
-      else if (front) this.bub.set(bubbleHTML(this));
+      else if (front) this.bub.set(this.bubble());
       else this.bub.set('<div class="emo">😡</div>');
     } else if (s === 'toSeat') {
       this.w.update(dt, true);
@@ -83,7 +84,56 @@ export class Customer {
     freeHuman(this.h); const i = this.S.clients.indexOf(this); if (i >= 0) this.S.clients.splice(i, 1);
   }
 }
-export const CAR_COLORS = ['#e74c3c', '#3498db', '#f1c40f', '#9b59b6', '#1abc9c', '#ecf0f1', '#e67e22', '#34495e', '#ff6b81'];
+// Khách phòng trưng bày: đi xem từng bục hàng mình muốn, tự lấy hàng rồi mới ra quầy xếp hàng tính tiền
+export class Shopper extends Customer {
+  constructor(S, cons, types) {
+    super(S, cons, types);
+    cons.queue.splice(cons.queue.indexOf(this), 1); cons.browsing.push(this);
+    this.dine = false; this.state = 'browse'; this.scanned = 0; this.takeT = 0;
+    this.todo = Object.keys(this.need).sort(() => Math.random() - .5);
+    this.goDisplay();
+  }
+  get want() { return this.state === 'browse' && this.step === 'take' ? this.todo[0] : null; }
+  goDisplay() { const d = this.c.displays[this.todo[0]], p = d.viewPoint(); this.step = 'go'; this.w.goTo(p.x, p.z); }
+  joinQueue() {
+    const c = this.c, i = c.browsing.indexOf(this); if (i >= 0) c.browsing.splice(i, 1);
+    if (this.critic && c.queue.length >= 2) c.queue.splice(1, 0, this); else c.queue.push(this);   // nhà phê bình được chen hàng
+    this.state = 'queue'; this.slot = -1;
+  }
+  bubble() { return `<div class="bub"><span class="it">💳</span></div>`; }
+  update(dt) {
+    if (this.state !== 'browse') return super.update(dt);
+    const t = this.todo[0], d = this.c.displays[t];
+    this.w.update(dt, this.stack.n > 0 || this.stack.incoming > 0);
+    if (this.step === 'go') {
+      this.bub.show(false);
+      if (this.w.arrived) { this.step = 'look'; this.look = rand(1.1, 2.0); }
+    } else {
+      const p = this.h.root.position; this.w.faceTo(Math.atan2(d.x - p.x, d.z - p.z), dt);
+      if (this.step === 'look') {
+        this.look -= dt; this.bub.show(true); this.bub.set(`<div class="bub"><span class="it">🤔${ITEM[t].icon}</span></div>`);
+        if (this.look <= 0) this.step = 'take';
+      } else {
+        this.takeT -= dt;
+        if (this.need[t] > 0) {
+          if (d.stack.n > 0) {
+            this.bub.show(false);
+            if (this.takeT <= 0) { this.need[t]--; this.pending++; this.takeT = .28; launch(d.stack.pop(), this.stack, { dur: .32, arc: .7, done: () => { this.pending--; } }); if (P.pos.distanceToSquared(p) < 60) Sfx.play('pop', 1.1); }
+          } else {   // bục hết hàng: đứng chờ (tính vào thời gian chờ của khách)
+            this.wait += dt; this.bub.show(true);
+            this.bub.set(this.wait > 18 ? '<div class="emo">😡</div>' : `<div class="bub seat"><span class="it">${ITEM[t].icon}<b>${this.need[t]}</b></span></div>`);
+          }
+        } else if (this.pending === 0) {
+          this.todo.shift(); this.bub.show(false);
+          if (this.todo.length) this.goDisplay(); else this.joinQueue();
+        }
+      }
+    }
+    this.stack.updateSway(dt, this.w.cur * this.w.speed, 0);
+  }
+  despawn() { const i = this.c.browsing.indexOf(this); if (i >= 0) this.c.browsing.splice(i, 1); super.despawn(); }
+}
+export const CAR_COLORS =['#e74c3c', '#3498db', '#f1c40f', '#9b59b6', '#1abc9c', '#ecf0f1', '#e67e22', '#34495e', '#ff6b81'];
 export class Vehicle {
   constructor(S, cons, types, kind) {
     this.S = S; this.c = cons; this.kind = kind; const m = kind === 'car' ? buildCar(pick(CAR_COLORS)) : buildBike();
