@@ -223,6 +223,8 @@ export class Consumer extends Ent {
   maxQ() { return this.kind === 'walker' ? 6 : this.kind === 'car' ? 4 : 5; }
   crowd() { return this.queue.length + this.browsing.length; }
   availTypes() { return this.def.acc.filter(t => this.S.hasSource(t)); }
+  // mọi món quầy này bán (sự kiện dùng để chọn món); quầy của bục nội thất ghi đè
+  soldTypes() { return this.def.acc; }
   faceAngle() { return this.rot + PI; }
   queuePos(i, out) {
     if (this.kind === 'walker') return this.w(0, 1.25 + i * .95, out);
@@ -234,7 +236,7 @@ export class Consumer extends Ent {
   }
   // đơn hàng: món chính = acc[0]; khách VIP / orderAll mua đủ mọi món; xe máy mua sỉ món đầu tiên
   makeOrder(types) {
-    const p = this.S.progress(), need = {}, main = this.def.acc[0], all = this.def.vip || this.def.orderAll || stationOf(this.def).orderAll;
+    const p = this.S.progress(), need = {}, main = this.soldTypes()[0], all = this.def.vip || this.def.orderAll || stationOf(this.def).orderAll;
     if (all) { for (const t of types) need[t] = t === main ? randi(1, 2) : 1; }
     else if (this.kind === 'bike') { need[types[0]] = randi(2, 3 + Math.floor(p * 3)); }
     else if (types.length === 1) need[types[0]] = randi(1, 2 + Math.floor(p * 2.6));
@@ -429,7 +431,7 @@ export class TrashCan extends Ent {
 export class OrderBoard extends Ent {
   constructor(S, d) {
     super(S, d); this.isOrderBoard = true;
-    this.m = buildOrderBoard(S.def.trim, d.acc.length); this.group.add(this.m.g); this.addObstacle(0, .05, 2.2, 1.3);
+    this.m = buildOrderBoard(S.def.trim, d.acc.length, stationOf(d).orderWord ? stationOf(d).orderWord.toUpperCase() : undefined); this.group.add(this.m.g); this.addObstacle(0, .05, 2.2, 1.3);
     this.stocks = {}; this.order = null; this.wait = 25;
     d.acc.forEach((t, i) => { const sp = this.m.slots[i]; this.stocks[t] = new Stack(this.group, { type: t, pos: V(sp.x, .24, sp.z), cap: () => (this.order && this.order.need[t]) || 0, grid: gridFor(t) }); });
     this.zone = this.addZone('drop', 0, 1.35, 2.0, 1.0, { deco: 'drop' }); this.zone.sinkFor = t => this.stocks[t] && this.stocks[t].free() > 0 ? this.stocks[t] : null;
@@ -438,6 +440,8 @@ export class OrderBoard extends Ent {
     this.lbl = new Label('', 'c', o => this.w(0, -.4, o).setY(2.95), S);
     this.applyLevel();
   }
+  // tên loại đơn (station.orderWord) – vd "Đơn đặt tiệc", "Đơn dự án"
+  word() { return stationOf(this.def).orderWord || 'Đơn đặt tiệc'; }
   applyLevel() { this.m.setLevel(this.level); }
   newOrder() {
     const S = this.S, types = this.def.acc.filter(t => S.hasSource(t)); if (!types.length) { this.wait = 10; return; }
@@ -447,7 +451,7 @@ export class OrderBoard extends Ent {
     const total = clamp(Math.round(rate * dur * .2 * L.size[this.level]), 6, L.max[this.level]), need = {};
     for (let i = 0; i < total; i++) { let r = Math.random() * W, k = 0; while (r > w[k] && k < w.length - 1) r -= w[k++]; need[types[k]] = (need[types[k]] || 0) + 1; }
     this.order = { need, t: dur }; pulse(this.group, .08, .3); Sfx.play('quest');
-    toast(`📋 Đơn đặt tiệc mới: ${Object.entries(need).map(([t, n]) => n + ITEM[t].icon).join(' ')} – giao trong ${dur}s`);
+    toast(`📋 ${this.word()} mới: ${Object.entries(need).map(([t, n]) => n + ITEM[t].icon).join(' ')} – giao trong ${dur}s`);
   }
   complete() { for (const t in this.order.need) if (this.stocks[t].n < this.order.need[t] || this.stocks[t].incoming) return false; return true; }
   finishOrder(ok) {
@@ -460,8 +464,8 @@ export class OrderBoard extends Ent {
     if (ok) {
       S.st.orders = (S.st.orders || 0) + 1; emit('order', { n: 1 }); confetti(this.def.x, 2, this.def.z, 50); Sfx.play('pay');
       if (addRep(BAL.rep.order)) floatText(`+${BAL.rep.order}⭐`, this.w(0, 0, V()).setY(2.4), 'y');
-      toast(`📋 Giao đơn tiệc thành công! +$${fmt(value)}`);
-    } else toast(value > 0 ? `⌛ Đơn tiệc hết hạn – chỉ nhận $${fmt(value)} cho phần đã giao` : '⌛ Đơn tiệc hết hạn');
+      toast(`📋 Giao trọn ${this.word().toLowerCase()}! +$${fmt(value)}`);
+    } else toast(value > 0 ? `⌛ ${this.word()} hết hạn – chỉ nhận $${fmt(value)} cho phần đã giao` : `⌛ ${this.word()} hết hạn`);
     this.order = null; this.wait = L.every[this.level];
   }
   update(dt) {

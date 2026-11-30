@@ -1,6 +1,6 @@
 import { THREE } from './three.js';
 import { $, canvas, clamp, fmt, mesh, PI, pick, PLANE, rand, scene, Sfx, T, time, V } from './core.js';
-import { BAL, isStaged, ITEM, PAD_UPG, planSteps, playerLook, QUESTS, staffLook, starOf, stepDone, STORES, STR, UPG } from './data.js';
+import { BAL, isStaged, ITEM, PAD_UPG, planSteps, playerLook, QUESTS, staffLook, starOf, STATIONS, stepDone, STORES, STR, UPG } from './data.js';
 import { dress } from './characters.js';
 import { Consumer } from './entities.js';
 import { store, tick, travel } from './game.js';
@@ -62,7 +62,7 @@ function titleQuest() {
     { type: 'sell', n: Math.round(400 * k / 50) * 50, icon: '🛒', text: v => `Bán ${fmt(v)} món` },
     { type: 'happy', n: Math.round(120 * k / 10) * 10, icon: '😍', text: v => `Phục vụ ${fmt(v)} khách hài lòng` },
     { type: 'collect', n: Math.round(25000 * store.mult * k / 1000) * 1000, icon: '💵', text: v => `Thu $${fmt(v)} tiền khách trả` },
-    { type: 'order', n: Math.max(2, Math.round(3 * Math.pow(1.4, n))), icon: '📋', text: v => `Hoàn thành ${v} đơn đặt tiệc`, need: () => store.entList.some(e => e.isOrderBoard) },
+    { type: 'order', n: Math.max(2, Math.round(3 * Math.pow(1.4, n))), icon: '📋', text: v => `Hoàn thành ${v} ${(STATIONS.orderboard && STATIONS.orderboard.orderWord || 'đơn đặt tiệc').toLowerCase()}`, need: () => store.entList.some(e => e.isOrderBoard) },
     { type: 'event', n: Math.max(2, Math.round(2 * Math.pow(1.3, n))), icon: '🎉', text: v => `Hoàn thành ${v} sự kiện` },
   ].filter(q => !q.need || q.need());
   const q = kinds[n % kinds.length];

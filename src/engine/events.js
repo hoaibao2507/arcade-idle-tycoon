@@ -31,7 +31,7 @@ export function resetEvents() { clearEvent(); Ev.t = BAL.event.first; }
 function freeSpot(margin = 1.2) {
   const S = store;
   for (let i = 0; i < 80; i++) {
-    const x = rand(S.B.x0 + 1.4, S.B.x1 - 1.4), z = rand(-4.8, 5.6);
+    const x = rand(S.B.x0 + 1.4, S.B.x1 - 1.4), z = rand(S.B.z0 + 3.2, 5.6);
     if (!S.nav.okW(x, z)) continue;
     if ([[margin, 0], [-margin, 0], [0, margin], [0, -margin]].some(([a, b]) => !S.nav.okW(x + a, z + b))) continue;
     if (S.zones.some(zz => Math.abs(zz.x - x) < zz.w / 2 + margin && Math.abs(zz.z - z) < zz.d / 2 + margin)) continue;
@@ -40,8 +40,9 @@ function freeSpot(margin = 1.2) {
   }
   return null;
 }
-const mainItem = () => { for (const c of store.consumers) for (const t of c.def.acc) if (store.hasSource(t)) return t; return null; };
-const producers = () => store.entList.filter(e => e instanceof Producer);
+const mainItem = () => { for (const c of store.consumers) for (const t of c.soldTypes()) if (store.hasSource(t)) return t; return null; };
+// máy có thể "hỏng" trong sự kiện sửa máy: máy sản xuất + máy lớn (entity.breakable)
+const producers = () => store.entList.filter(e => e instanceof Producer || e.breakable);
 
 /* ---------- vòng đời sự kiện ---------- */
 function eligible() {
@@ -117,10 +118,10 @@ const SETUP = {
     can: S => S.consumers.some(c => c.availTypes().length),
     start(S, ev) {
       // năng lực = min(tốc độ máy gốc, tốc độ các trạm làm ra MÓN BÁN ĐƯỢC) – chuỗi nhiều tầng (vd lắp ráp) chậm hơn máy gốc
-      let rate = 0; for (const p of producers()) rate += 1 / LV[p.lk].iv[p.level];
-      const sold = new Set(S.consumers.flatMap(c => c.def.acc)); let sellRate = 0;
-      for (const so of S.sources) if (sold.has(so.type) && so.ent.lk) sellRate += 1 / LV[so.ent.lk].iv[so.ent.level];
-      if (sellRate > 0) rate = Math.min(rate, sellRate);
+      let rate = 0; for (const p of producers()) if (p.lk && LV[p.lk].iv) rate += 1 / LV[p.lk].iv[p.level];
+      const sold = new Set(S.consumers.flatMap(c => c.soldTypes())); let sellRate = 0;
+      for (const so of S.sources) if (sold.has(so.type) && so.ent.lk && LV[so.ent.lk].iv) sellRate += 1 / LV[so.ent.lk].iv[so.ent.level];
+      if (sellRate > 0) rate = rate > 0 ? Math.min(rate, sellRate) : sellRate;
       const nCons = S.consumers.filter(c => c.availTypes().length).length;
       ev.goal = clamp(Math.round(Math.min(rate * ev.def.dur * .55, nCons * 22) * (ev.def.goalMul ?? 1)), 4, 150);   // goalMul: theme chỉnh độ khó
       S.spawnMul = .4; for (const c of S.consumers) c.spawnT = Math.min(c.spawnT, .4);

@@ -102,14 +102,14 @@ export function buildAssembly(o = {}) {
   return { g, base: top, proc, bar, slots, procX, outX, W, setLevel(l) { top.material.color.set(lc[l]); tier(l); } };
 }
 // Bảng đơn đặt tiệc: bảng ghim đơn trên 2 cột + pallet phía trước để xếp hàng giao
-export function buildOrderBoard(trim, n) {
+export function buildOrderBoard(trim, n, title = 'ĐƠN ĐẶT TIỆC') {
   const g = new THREE.Group(), cols = ['#a1785a', '#8d6e63', '#607d8b', '#5d4037'];
   for (const x of [-1.0, 1.0]) g.add(at(box(.09, 2.1, .09, '#5d4037'), x, 1.05, -.45));
   const board = rbox(2.1, 1.1, .08, .03, mat(cols[0])); board.material = board.material.clone(); at(board, 0, 1.55, -.45); g.add(board);
   g.add(at(box(1.9, .9, .02, '#f5e6c8'), 0, 1.55, -.4));
   const notes = ['#ffffff', '#fff59d', '#b3e5fc', '#ffccbc', '#c8e6c9'];
   for (let i = 0; i < 6; i++) { const p = box(.34, .26, .015, notes[i % 5]); at(p, -.62 + (i % 3) * .62, 1.75 - Math.floor(i / 3) * .4, -.385); p.rotation.z = (i % 2 ? .08 : -.06); g.add(p); g.add(at(sph(.03, '#e53935', 6, 4), -.62 + (i % 3) * .62, 1.86 - Math.floor(i / 3) * .4, -.37)); }
-  const sign = mesh(PLANE, new THREE.MeshStandardMaterial({ map: textTex('ĐƠN ĐẶT TIỆC', 320, 72, trim, '#ffffff', 40) }), false); sign.scale.set(1.5, .34, 1); at(sign, 0, 2.27, -.4); g.add(sign);
+  const sign = mesh(PLANE, new THREE.MeshStandardMaterial({ map: textTex(title, 320, 72, trim, '#ffffff', 40) }), false); sign.scale.set(1.5, .34, 1); at(sign, 0, 2.27, -.4); g.add(sign);
   for (const z of [-.1, .35, .8]) g.add(at(box(1.7, .06, .3, '#c49a6c'), 0, .2, z));   // pallet gỗ
   for (const x of [-.7, 0, .7]) g.add(at(box(.14, .17, 1.2, '#a1785a'), x, .085, .35));
   const slots = []; for (let i = 0; i < n; i++) slots.push({ x: i % 2 ? .38 : -.38, z: Math.floor(i / 2) ? .62 : .1 });

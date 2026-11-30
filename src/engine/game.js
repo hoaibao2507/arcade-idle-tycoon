@@ -1,4 +1,4 @@
-import { $, advanceTime, camera, clamp, damp, fmt, H, makeTextures, PI, renderer, scene, Sfx, time, V, W } from './core.js';
+import { $, advanceTime, camera, clamp, damp, fmt, H, makeTextures, PI, renderer, scene, Sfx, sun, time, V, W } from './core.js';
 import { BAL, prepareTheme, STORES, STR, THEME } from './data.js';
 import { GAME_CONFIG } from '../config.js';
 import { conquered, isUnlocked, prevTheme } from '../journey.js';
@@ -27,10 +27,12 @@ export function travel(i) {
   setTimeout(() => { loadStore(i); toast(STORES[i].icon + ' ' + STORES[i].name); setTimeout(() => { ld.style.opacity = 0; setTimeout(() => ld.style.display = 'none', 500); }, 250); }, 350);
 }
 export function updateCamera(dt) {
-  camT.x = damp(camT.x, clamp(P.pos.x + P.vel.x * .18, store.B.x0 + 1, store.B.x1 - 1), 5, dt); camT.z = damp(camT.z, clamp(P.pos.z + P.vel.z * .18, -8, 7), 5, dt);
+  camT.x = damp(camT.x, clamp(P.pos.x + P.vel.x * .18, store.B.x0 + 1, store.B.x1 - 1), 5, dt); camT.z = damp(camT.z, clamp(P.pos.z + P.vel.z * .18, store.B.z0, 7), 5, dt);
   const portrait = W / H < 1, k = portrait ? 1.55 : W / H < 1.4 ? 1.2 : 1;
   camera.position.set(camT.x, 14.5 * k, camT.z + 11.8 * k);
   camera.lookAt(camT.x, .4, camT.z - .4);
+  // mặt trời đi theo camera: vùng đổ bóng (±21m) luôn phủ chỗ người chơi đứng, kể cả cửa hàng rất rộng / sâu
+  sun.position.set(camT.x - 9, 22, camT.z + 12); sun.target.position.set(camT.x, 0, camT.z); sun.target.updateMatrixWorld();
 }
 export let lastT = performance.now(), saveT = 0;
 // Giới hạn 60 khung hình/giây: màn hình 90/120/144Hz không vẽ gấp đôi -> đỡ nóng máy, đỡ tốn pin

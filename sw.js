@@ -20,7 +20,7 @@ const PRECACHE = [
   'src/config.js',
   'src/journey.js',
   'src/styles/main.css',
-  ...['api', 'areas', 'characters', 'clients', 'core', 'data', 'entities', 'events', 'game', 'labels',
+  ...['api', 'areas', 'characters', 'clients', 'core', 'data', 'entities', 'events', 'factory', 'game', 'labels',
     'meta', 'models', 'nav', 'optimize', 'player', 'save', 'stack', 'store', 'systems', 'three', 'workers', 'zones']
     .map(f => `src/engine/${f}.js`),
   'src/themes/pizza/theme.js',

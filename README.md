@@ -6,13 +6,26 @@ không bước build. Code chia thành **engine** (luật chơi chung) và **the
 Vòng chơi chung: **máy sản xuất → bê hàng ra quầy → đứng tính tiền → thu tiền → mở khóa / nâng cấp →
 mở rộng mặt bằng → thuê người để tự động hóa → lên giai đoạn mới / mở chi nhánh mới**.
 
-Theme có sẵn: 🍕 **Pizza** (1 nhà hàng lớn dần qua 5 giai đoạn) và 🛋️ **Xưởng Nội Thất** (3 xưởng). Đổi trong ⚙️ Cài đặt hoặc mở `/?theme=furniture`.
+Theme có sẵn: 🍕 **Pizza** (1 nhà hàng lớn dần qua 6 giai đoạn) và 🛋️ **Xưởng Nội Thất** (1 xưởng lớn dần qua 5 giai đoạn). Đổi trong ⚙️ Cài đặt hoặc mở `/?theme=furniture`.
 
 Mỗi theme có cách chơi riêng:
 - **Pizza**: lò nướng ra bánh → mang ra quầy, khách xếp hàng gọi món, ngồi ăn, dọn bàn. Không có chi nhánh: từ
   **Tiệm Pizza Nhỏ** (mặt bằng x -5..5) lớn dần thành **Tiệm Pizza → Pizzeria → Nhà Hàng Pizza (có Drive-Thru) → Đại Nhà Hàng (phòng VIP)**;
   mỗi giai đoạn mở thêm một khu và đổi toàn bộ diện mạo (sàn, tường, biển hiệu, mái hiên, cửa sổ, đèn, thảm, cột, bàn ghế).
-- **Nội thất**: chuỗi sản xuất nhiều tầng. Bãi gỗ → máy cưa (ván) / máy tiện (chân gỗ) / buồng sơn (ván sơn) → **bàn lắp ráp** ghép nhiều linh kiện theo công thức (ghế, kệ sách, sofa, giường, tủ) → bày lên **bục trưng bày**; khách đi xem từng bục, tự lấy món ưng ý rồi mang ra quầy trả tiền. Không có bàn ăn / dọn dẹp.
+- **Nội thất** (**Woody Home**): ít máy nhưng là **máy lớn**, độ khó nằm ở việc gom đủ nhiều loại nguyên liệu và nâng cấp nguyên liệu.
+  1. 🚚 **Xe tải** chở nguyên liệu thô vào **bến nhập hàng** (cửa cuốn trên tường sau): gỗ thông / gỗ sồi, thép cuộn / inox, bông / kén tơ.
+  2. Người chơi / thợ phụ bê tới **3 máy lớn**: **máy cưa xẻ gỗ** (ván gỗ · ván sồi bóng), **máy cán thép**
+     (khung thép · khung inox), **máy dệt** (vải bông · vải nhung). Dây chuyền **cao cấp** của bến nhập & máy mở khi lên **Lv3**.
+     Máy chạy theo **mẻ**: đứng ô xanh ~0,6s để nạp (⚡ số kiện còn lại), máy tự xử lý rồi dừng chờ nạp tiếp.
+     Nguyên liệu chưa bục nào dùng thì **💤 chưa cần**: máy không nhận, xe tải không chở – chỗ trên xe dồn cho loại đang thiếu.
+  3. Bê nguyên liệu tới **bục nội thất**: đủ công thức thì món được ráp ngay trên bục; khách đi xem, lấy món, ra quầy trả tiền.
+  4. **Lau dọn**: mỗi món bán làm bục bẩn thêm (+bụi theo thời gian); bục bẩn thì khách không chọn – đứng ô xanh bên trái bục để lau (thợ phụ cũng tự lau).
+  5. **Nâng cấp nội thất** (ô ⬆️ trước bục): 7 dòng (ghế, bàn trà, kệ, bàn làm việc, sofa, giường, tủ) × 4 cấp – món mới đẹp & đắt hơn,
+     nhưng công thức cần **thêm loại nguyên liệu** (cấp 2 thêm khung thép) và **nguyên liệu cao cấp** (cấp 3-4).
+     Nguyên liệu cũ trên khay không mất: bay sang bục / máy khác đang cần, không nơi nào nhận thì quy ra tiền ở quầy.
+  Giai đoạn: **Xưởng Mộc Nhỏ → Xưởng Thép & Phòng Làm Việc → Xưởng Dệt & Phòng Khách → Nguyên Liệu Cao Cấp (showroom cao cấp) → Đế Chế Nội Thất (mọi món cấp 4)**;
+  cuối game mặt bằng ~43m × 20m. Giao diện kiểu nhà xưởng: khu sản xuất sàn bê tông + vạch an toàn phía sau, phòng trưng bày sàn gỗ phía trước;
+  tường ván gỗ → gạch trần → tôn sóng, khung cột thép, cửa sổ nhà xưởng, cửa cuốn bến nhập, kệ ván, pallet, bảng dụng cụ, ống thông gió.
 
 ---
 
@@ -70,6 +83,7 @@ src/
     core.js              tiện ích, âm thanh, renderer/camera, vật liệu, texture canvas
     save.js              lưu localStorage (mỗi theme 1 khóa)
     stack.js             pool vật phẩm, tween, hạt, xếp chồng & bay vật phẩm
+    factory.js           bến nhập hàng (xe tải), máy lớn nhiều dây chuyền, bục nội thất (ráp/nâng cấp/lau dọn), quầy của bục
     characters.js        nhân vật low-poly + hoạt ảnh
     nav.js               lưới tìm đường A*
     labels.js            nhãn HTML nổi (bong bóng gọi món, tag "ĐẦY"…)
@@ -87,8 +101,9 @@ src/
     game.js              vòng lặp, chuyển cửa hàng, khởi động
   themes/
     pizza/theme.js       theme Pizza (có model lò nướng tự viết)
-    furniture/theme.js   theme Nội thất (chuỗi nhiều tầng, bàn lắp ráp, phòng trưng bày)
+    furniture/theme.js   theme Nội thất (bến nhập hàng, 3 máy lớn, bục nội thất nâng cấp & lau dọn)
 tools/dev-server.ps1     server tĩnh cho Windows (không cần cài gì)
+tools/autoplay.js        bot tự chơi để đo nhịp chơi của theme (chạy trong Console)
 vercel.json, .github/workflows/pages.yml   cấu hình deploy
 ```
 
@@ -141,6 +156,12 @@ Quy ước code: mỗi file là một ES module, `import` rõ ràng những gì 
   - Nhân viên tự đi nạp mẻ / đứng máy (tối đa ~60% số nhân viên cùng lúc, số còn lại bê hàng) → tiệm nhiều máy cần nhiều nhân viên.
 - **Nhịp tăng trưởng**: `lvMul` (store) nhân giá mọi bước nâng cấp máy; nâng cấp bản thân / nhân sự nhân `stageCost` của giai đoạn hiện tại
   (và `padMul`). Theme pizza sau khi chỉnh: bot chơi ~125 phút để chinh phục, giai đoạn sau 25–30 phút.
+  Theme nội thất (cùng bot `tools/autoplay.js`): ~112 phút, các giai đoạn 13 / 18 / 26 / 27 / 27 phút, ô lên giai đoạn & ô Chinh phục chờ 6–8 phút.
+- **Bot tự chơi** (`tools/autoplay.js`, công cụ dev): mở game với theme cần đo, trong Console chạy
+  `const bot = await import('/tools/autoplay.js'); bot.reset();` (xóa save theme, tải lại) rồi
+  `const bot = await import('/tools/autoplay.js'); bot.start({ minutes: 240 });` và xem `bot.report()` – thời gian từng giai đoạn,
+  các bước chờ lâu nhất. Bot đi bộ theo đường tìm được, bê hàng, nạp/đứng máy, lau bục, dọn bàn, đứng tính tiền, nhặt tiền,
+  mua theo plan và nâng cấp ở phòng ban (không dùng sự kiện / vật phẩm bổ trợ). Pizza đo bằng bot này: ~122 phút.
 - **Bảng đơn đặt tiệc** (`k: 'orderboard'`, role `orders`): định kỳ có một đơn lớn nhiều món, có hạn giờ (cỡ đơn theo năng suất hiện tại,
   tối đa `lv.max` theo cấp). Người chơi / nhân viên xếp hàng lên pallet (nhân viên ưu tiên đơn tiệc); đủ đơn trả ×`lv.bonus` giá bán
   + danh tiếng, hết hạn chỉ nhận 60% phần đã giao. Entity cần `acc` (món nhận) và `money`. Nhiệm vụ loại `order` (n).
@@ -218,7 +239,10 @@ trash:   { name: 'Ly bẩn' },   // item có sẵn "trash" / "bill" có thể gh
 | `producer` | tự sinh `item` theo chu kỳ | `item`, `model`, `lv: { max, iv[], cap[], base }` |
 | `converter` | `input` → `output` | `input`, `output`, `model`, `lv`, `inCap` |
 | `assembler` | lắp ráp: đủ mọi nguyên liệu theo `recipe` mới làm ra `output` | `recipe: { ván: 2, chân: 1 }`, `output`, `lv` (model mặc định: bàn lắp ráp) |
-| `consumer` | quầy bán | có sẵn `counter` (khách đi bộ), `drive` (ô tô), `dock` (xe máy), `showroom` (phòng trưng bày) |
+| `consumer` | quầy bán | có sẵn `counter` (khách đi bộ), `drive` (ô tô), `dock` (xe máy), `showroom` (phòng trưng bày), `gallery` (quầy của các bục nội thất: entity `spots: [id…]`) |
+| `receiver` | bến nhập hàng: xe tải chở nguyên liệu thô tới, dỡ lên pallet (entity `door: true` mở cửa cuốn trên tường sau). Chỉ chở loại đang có máy nhận; mỗi chuyến `load × số pallet đã mở` kiện chia cho các loại đang cần | `items: [thường, cao cấp]`, `unlock: [0, 2]` (cấp mở từng pallet), `lv: { max, every[], load[], cap[], base }`, `grid`, `truckColor` |
+| `machine` | máy lớn nhiều dây chuyền chạy song song, chạy theo mẻ (đứng ô xanh để nạp `batch` kiện); dây chuyền mà thành phẩm không còn nơi dùng thì nghỉ | `lines: [{ in, out, lv }]` (dây chuyền mở ở cấp `lv`), `model(def, st) => { g, bar, setLevel, tick, W, D, y, h }`, `lv: { max, iv[], cap[], batch[], base }` |
+| `spot` | bục nội thất: ráp món ngay trên bục theo công thức của cấp hiện tại; khách lấy món làm bục bẩn → cần lau (ô xanh); nâng cấp bục = đổi sang món cấp cao (món đang bày được nâng cấp luôn) | `tiers: [{ item, recipe }]` (1 phần tử / cấp), `lv: { max, iv[], cap[], base }` |
 | `table` / `trash` / `pad` | bàn, thùng rác, ô nâng cấp | có sẵn `table`, `trash`, `padP`, `padHR` |
 | `area` | khu mở rộng mặt bằng | có sẵn `area` |
 
@@ -266,6 +290,14 @@ Tường và sàn dựng theo phần mặt bằng **đang mở** (base + các kh
   `wall`, `trim`, `wainscot` (ốp chân tường), `wallH`, `sign`, `signStyle: 'plain' | 'board' | 'neon' | 'grand'`, `signColor`, `neon`,
   `windows: 0 | 1 | 2`, `awning` (màu mái hiên), `lights` (đèn tường), `plants` (số chậu cây), `bigPlants`, `planters`, `lamps`,
   `carpet` (thảm đỏ + cột chắn), `pillars` (màu cột mặt tiền), `flags`, `grandDoor`, `doorW`, `table: 0..3` (kiểu bàn ăn).
+  Kiểu nhà xưởng (theme nội thất dùng): `floorStyle: 'concrete' | 'parquet'`, `workFloor: { z, style, floor: [c1, c2] }` (phần phía sau `z`
+  lát kiểu khác + vạch sơn an toàn ở ranh giới – tách khu sản xuất với khu bán hàng), `wallStyle: 'brick' | 'metal' | 'timber'` (gạch trần,
+  tôn sóng, ván gỗ), `beams` (màu khung cột thép áp tường), `windowStyle: 'factory'` (dải kính cao khung thép), `signStyle: 'wood' | 'steel'`
+  (bảng gỗ treo cột / giàn thép có đèn rọi), `signFrame`.
+- `decor(g, ctx)` (tuỳ chọn, ở store): trang trí riêng của theme, chạy mỗi lần dựng lại vỏ cửa hàng. `ctx` có `B` (mặt bằng đang mở), `Bmax`,
+  `look`, `stage`, `H` (chiều cao tường), `door`, `doorW`, `rng`, `onWall(x, nửaRộng)`, `free(x, z, lề)` (chỗ trống: không vướng máy, ô tương tác
+  và chỗ của máy sẽ mở sau), `solid(x0, z0, x1, z1)` (biến đồ trang trí thành vật cản). Xem `storeDecor` trong theme nội thất.
+- Bảng đơn (`k: 'orderboard'`): đổi chữ bằng `stations.orderboard.orderWord` (vd `'Đơn dự án'`).
 
 | Trường entity | Ý nghĩa |
 |---|---|
@@ -288,7 +320,9 @@ Tường và sàn dựng theo phần mặt bằng **đang mở** (base + các kh
 { id: 't5', k: 'table', x: 12.2, z: 1.5, cost: 250 },   // nằm trong rect → chỉ hiện ô mua sau khi mở khu
 ```
 - Ô mua `(x, z)` phải nằm **ngoài** `rect`, ở phần đã mở.
-- Tường và sàn tự nới theo các khu mở rộng.
+- Tường và sàn tự nới theo các khu mở rộng. Khu có `z0 < -8` (vd `rect: [-7, -15, 7, -8]`) là **mở rộng ra phía sau**: tường sau lùi tới `z0`,
+  xưởng sâu thêm. Khi đã có khu lùi sau, các khu mở hai bên sau đó nên dùng cùng `z0` để mặt bằng vẫn là hình chữ nhật.
+- Muốn cửa hàng sâu ngay từ đầu: đặt `zBack` ở store (vd `zBack: -13`, mặc định -8); các khu mở rộng hai bên dùng cùng `z0`.
 - Nếu cửa hàng có làn xe thì mở rộng về phía không có làn.
 - Nhớ thêm id bàn mới vào `tables` của quầy.
 
