@@ -23,6 +23,7 @@ export const EVENTS = [
   { k: 'party', icon: '🎉', name: 'Đơn đặt tiệc', star: 1, dur: 75, rep: 25, reward: 0, desc: (n, it) => `Mang ${n} ${it} tới bàn tiệc` },
   { k: 'fix', icon: '🔧', name: 'Máy quá tải', star: 1, dur: 40, rep: 15, reward: 40, desc: (n, it) => `${it} bị hỏng! Đứng cạnh máy để sửa` },
   { k: 'critic', icon: '🧐', name: 'Nhà phê bình', star: 2, dur: 55, rep: 40, reward: 80, desc: () => 'Phục vụ nhà phê bình trước khi hết giờ (trả x3)' },
+  { k: 'brief', icon: '📐', name: 'Đơn thiết kế', star: 1, dur: 100, rep: 18, reward: 70, desc: (n, it) => `Bán ${n} ${it}` },
 ];
 export const Ev = { t: 45, cur: null };
 export function resetEvents() { clearEvent(); Ev.t = BAL.event.first; }
@@ -103,6 +104,7 @@ export function eventTarget(out) { const ev = Ev.cur; return ev && SETUP[ev.def.
 export function eventNotify(type, data) {
   const ev = Ev.cur; if (!ev) return;
   if (ev.def.k === 'rush' && type === 'sell') ev.p += data.n || 1;
+  if (ev.def.k === 'brief' && type === 'sell' && data.order) for (const t in data.order) if (ITEM[t] && ITEM[t].sku === ev.sku) ev.p += data.order[t];
 }
 // gọi từ Consumer.pay khi khách đặc biệt trả tiền
 export function onClientPaid(c) {
@@ -238,6 +240,18 @@ const SETUP = {
       }
       return cashTarget(S, ev, out);
     },
+  },
+  // Đơn thiết kế: bán đủ số món của một dòng đang lắp (không cần bê thành phẩm đi chỗ khác)
+  brief: {
+    can: S => S.entList.some(e => e.isSpot && e.type),
+    start(S, ev) {
+      const spots = S.entList.filter(e => e.isSpot && e.type); if (!spots.length) return false;
+      const s = pick(spots); ev.sku = s.skuId; ev.itemName = ITEM[s.type].name; ev.spot = s;
+      ev.goal = clamp(Math.round((3 + S.stage()) * (ev.def.goalMul ?? 1)), 3, 8);
+    },
+    update() { },
+    end() { },
+    target(S, ev, out) { const s = ev.spot; return s ? out.set(s.dropZone.x, 0, s.dropZone.z) : null; },
   },
 };
 // làn khói nhỏ bốc lên (máy hỏng)

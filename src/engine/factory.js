@@ -11,8 +11,9 @@ import { buildCounter, progressBar, tiers } from './models.js';
    - Receiver   (role 'receiver'): BẾN NHẬP HÀNG – xe tải chở nguyên liệu thô từ ngoài vào, dỡ lên pallet.
                  Người chơi / nhân viên bê từ pallet tới máy.
    - BigMachine (role 'machine') : MÁY LỚN nhiều dây chuyền (in -> out); dây chuyền cao cấp mở khi máy đủ cấp.
-   - Spot       (role 'spot')    : BỤC NỘI THẤT – ráp món ngay trên bục từ nguyên liệu (công thức đổi theo cấp),
-                 khách lấy món thì bục bẩn dần -> cần LAU DỌN; nâng cấp bục = nâng cấp nội thất (món mới, nguyên liệu mới).
+   - Spot       (role 'spot')    : BỤC NỘI THẤT – người chơi chọn một món trong catalog (theo phòng) rồi ráp ngay trên bục.
+                 Nâng cấp bục giữ món đang chọn nhưng đổi sang nguyên liệu tốt hơn. Khách lấy món thì bục bẩn -> LAU DỌN.
+                 Đứng ô tím bên phải để đổi món. station.catalog = [{ id, room, tiers: [{ item, recipe }], prices, time, minStage }].
    - Gallery    (model 'gallery'): quầy thu ngân của một nhóm bục (entity.spots = [id, …]).
    ===================================================================== */
 const GOLD = { m: .7, r: .25 };
@@ -246,19 +247,32 @@ function buildSpotBase(trim) {
   };
 }
 const VIEW = [[0, 1.3], [1.3, 0], [-1.3, 0]];   // khách đứng xem ở phía trước / phải / trái của bục (cục bộ)
+// máy lớn đã mở dây chuyền ra loại nguyên liệu này chưa
+export function lineReady(S, item) {
+  for (const e of S.entList) if (e.lines) for (const l of e.lines) if (l.out === item && e.level >= (l.lv || 0)) return true;
+  return false;
+}
 export class Spot extends Ent {
   constructor(S, d) {
-    super(S, d); const st = stationOf(d); this.tiers = st.tiers; this.isSpot = true;
+    super(S, d); const st = stationOf(d); this.isSpot = true;
+    this.catalog = st.catalog || null;
+    this.skuId = this.catalog ? ((S.st.picks && S.st.picks[d.id]) || null) : null;
+    this.tiers = this.catalog ? (this.sku() ? this.sku().tiers : []) : st.tiers;
     this.m = buildSpotBase(S.def.trim); this.group.add(this.m.g);
     this.addObstacle(0, 0, 1.75, 1.75);
     this.stack = new Stack(this.group, { pos: V(0, this.m.top, .25), cap: () => LV[this.lk].cap[this.level] });
     this.dropZone = this.addZone('drop', 0, -1.45, 1.8, .9, { deco: 'drop' }); this.dropZone.sinkFor = t => this.recipe[t] ? this.mats[t] : null;
-    this.mats = {};   // mỗi loại nguyên liệu từng xuất hiện ở mọi cấp: một chồng; loại không dùng ở cấp hiện tại có sức chứa 0
-    for (const tr of this.tiers) for (const t in tr.recipe) if (!this.mats[t]) {
+    this.mats = {};   // mỗi loại nguyên liệu từng xuất hiện ở mọi món / mọi cấp: một chồng; loại không dùng ở món hiện tại có sức chứa 0
+    const all = this.catalog ? this.catalog.flatMap(s => s.tiers) : this.tiers;
+    for (const tr of all) for (const t in tr.recipe) if (!this.mats[t]) {
       const s = this.mats[t] = new Stack(this.group, { type: t, pos: V(0, this.m.top + .02, -.65), cap: () => this.recipe[t] ? Math.max(6, this.recipe[t] * 4) : 0 });   // khay rộng: thợ phụ mỗi chuyến bê được nhiều
       S.sinks.push({ stack: s, zone: this.dropZone, ent: this, type: t });
     }
     this.src = { stack: this.stack, zone: this.dropZone, ent: this, type: this.type }; S.sources.push(this.src);
+    if (this.catalog) {
+      this.catZone = this.addZone('catalog', 1.55, .35, 1.05, 1.15, { deco: 'catalog' });
+      this.pickTag = new Label('<div class="tag need">📋 CHỌN MÓN</div>', 'c', o => this.w(1.15, .55, o).setY(1.15), S);
+    }
     // lau dọn: dùng cơ chế "đứng máy" của nhân viên (attend + workZone + hasWork)
     this.attend = true; this.op = null; this.workZone = this.addZone('work', -1.45, .15, .9, 1.4, { deco: 'work' });
     this.dirt = 0; this.prevN = 0; this.proc = false; this.p = 0;
@@ -268,7 +282,60 @@ export class Spot extends Ent {
     this.recLbl = new Label('', 'c', o => this.w(0, 0, o).setY(2.45), S);
     this.applyLevel(true);
   }
-  tier() { return this.tiers[Math.min(this.level, this.tiers.length - 1)]; }
+  sku() { return this.catalog ? this.catalog.find(s => s.id === this.skuId) || null : null; }
+  get pace() { const s = this.sku(); return (s && s.time) || 1; }
+  options() { const rooms = this.def.rooms; return (this.catalog || []).filter(s => !rooms || rooms.includes(s.room)); }
+  shown(sku) { const stage = this.S.stage ? this.S.stage() : 0, need = sku.minStage || 0; return stage >= need || stage + 1 === need; }
+  taken(sku) { return this.S.entList.some(e => e !== this && e.skuId === sku.id); }
+  // chuỗi rỗng = chọn được. Khóa vì bục khác đang làm, chưa tới giai đoạn, hoặc chưa sản xuất được nguyên liệu của cấp bục hiện tại.
+  openReason(sku) {
+    if (this.skuId === sku.id) return '';
+    if (this.taken(sku)) return 'Bục khác đang lắp món này';
+    const stage = this.S.stage ? this.S.stage() : 0;
+    if (stage < (sku.minStage || 0)) { const sg = this.S.def.stages && this.S.def.stages[sku.minStage]; return 'Mở khi tới ' + (sg ? sg.name : 'giai đoạn sau'); }
+    const recipe = sku.tiers[Math.min(this.level, sku.tiers.length - 1)].recipe;
+    for (const t in recipe) if (!lineReady(this.S, t)) return 'Cần ' + ITEM[t].icon + ' ' + ITEM[t].name;
+    return '';
+  }
+  bestSku() {
+    let best = null, p = -1;
+    for (const s of this.options()) {
+      if (!this.shown(s) || this.openReason(s)) continue;
+      const price = s.prices[Math.min(this.level, s.prices.length - 1)];
+      if (price > p) { p = price; best = s; }
+    }
+    return best;
+  }
+  // đổi món lắp trên bục này. Giữ cấp bục (nguyên liệu của cấp đó). Trả về các câu thông báo.
+  choose(skuId) {
+    const sku = (this.catalog || []).find(s => s.id === skuId);
+    if (!sku || skuId === this.skuId || this.openReason(sku)) return [];
+    const prev = this.sku();
+    this.skuId = skuId; const picks = this.S.st.picks || (this.S.st.picks = {}); picks[this.def.id] = skuId;
+    this.tiers = sku.tiers; this.applyLevel(false); this.retarget(); this.S._supT = 0;
+    for (const e of this.S.entList) if (e.refreshNeed) e.refreshNeed();
+    const it = ITEM[this.type], notes = [`${sku.icon} Lắp <b>${it.name}</b> · bán $${it.price}`];
+    if (!prev || prev.room !== sku.room) {
+      let n = 0; for (const e of this.S.entList) { const s = e.sku && e.sku(); if (s && s.room === sku.room) n++; }
+      if (n === 2) notes.push(`${sku.roomIcon} Bộ ${sku.roomName}: 2 món cùng phòng, giá +10%`);
+    }
+    return notes;
+  }
+  retarget() {
+    const g = this.gallery(); if (!g || !g.browsing) return;
+    const disp = g.displays;
+    for (const c of [...g.browsing]) {
+      if (!c.todo || !c.todo.some(t => !disp[t])) continue;
+      if (c.stack.n + c.stack.incoming > 0) {
+        const order = {}; for (const m of c.stack.items) { const ty = m.userData.type; if (ty) order[ty] = (order[ty] || 0) + 1; }
+        c.order = order; c.need = {}; c.todo = []; c.joinQueue();
+      } else c.despawn();
+    }
+  }
+  tier() {
+    if (this.catalog) { const s = this.sku(); if (!s) return { item: null, recipe: {} }; return s.tiers[Math.min(this.level, s.tiers.length - 1)]; }
+    return this.tiers[Math.min(this.level, this.tiers.length - 1)];
+  }
   get recipe() { return this.tier().recipe; }
   get type() { return this.tier().item; }
   get zone() { return this.dropZone; }   // chỉ đường (sự kiện / hướng dẫn): ô bỏ nguyên liệu của bục
@@ -277,14 +344,19 @@ export class Spot extends Ent {
   gallery() { return this.S.consumers.find(c => c.def.spots && c.def.spots.includes(this.def.id)); }
   hasWork() { return this.dirt >= 1.5; }
   dirty() { return this.dirt >= DIRT.dirty; }
-  ready() { for (const t in this.recipe) if (this.mats[t].n < this.recipe[t]) return false; return true; }
+  ready() { const keys = Object.keys(this.recipe); if (!this.type || !keys.length) return false; for (const t of keys) if (this.mats[t].n < this.recipe[t]) return false; return true; }
   viewPoint() {
     const nav = this.S.nav, o = V();
     for (let i = 0; i < 12; i++) { const [a, b] = VIEW[i % 3], j = (Math.random() - .5) * .8; this.w(a + b * j / 1.3, b + a * j / 1.3, o); if (nav.okW(o.x, o.z)) return { x: o.x, z: o.z }; }
     this.w(0, 1.3, o); return { x: o.x, z: o.z };
   }
   applyLevel(first) {
-    const t = this.type, gr = gridFor(t, 2); this.m.setLevel(this.level); this.m.setName(ITEM[t].name);
+    const t = this.type; this.m.setLevel(this.level); if (this.pickTag) this.pickTag.show(!t);
+    if (!t) {
+      this.m.setName('CHỌN MÓN'); this.src.type = null; if (this.stack.n) this.stack.clear();
+      for (const k in this.mats) this.mats[k].anchor.visible = false; return;
+    }
+    const gr = gridFor(t, 2); this.m.setName(ITEM[t].name);
     Object.assign(this.stack, { cols: gr.cols, rows: gr.rows, gx: gr.gx, gz: gr.gz }); this.src.type = t;
     // nguyên liệu: xếp các loại đang dùng thành hàng trên khay; loại không còn dùng (vừa nâng cấp) thì không mất:
     // bay sang bục / máy khác đang nhận loại đó, không còn nơi nào nhận thì quy ra tiền ở quầy
@@ -319,7 +391,7 @@ export class Spot extends Ent {
       this.proc = true; this.p = 0; this.bar.bg.visible = true;
     }
     if (this.proc) {
-      this.p += dt / (L.iv[this.level] / (P.boost.turbo > 0 ? 2 : 1));
+      this.p += dt / (L.iv[this.level] * (this.pace || 1) / (P.boost.turbo > 0 ? 2 : 1));
       if (this.p >= 1) {
         this.proc = false; this.bar.bg.visible = false; const b = getItem(this.type); scene.add(b); this.w(0, .25, b.position).setY(.6);
         launch(b, st, { dur: .25, arc: .5 }); if (P.pos.distanceToSquared(this.group.position) < 50) Sfx.play('pop', 1.2);
@@ -331,8 +403,11 @@ export class Spot extends Ent {
     this.emptyTag.show(st.n === 0 && !!g && g.browsing.some(c => c.want && g.displays[c.want] === this));
     const near = P.pos.distanceToSquared(this.group.position) < 30; this.recLbl.show(near);
     if (near) {
-      let s = ''; for (const t in this.recipe) { const have = Math.min(this.mats[t].n, this.recipe[t]), ok = have >= this.recipe[t]; s += `<span class="it ${ok ? 'ok' : ''}">${ITEM[t].icon}<b>${have}/${this.recipe[t]}</b></span>`; }
-      this.recLbl.set(`<div class="bub rec">${s}<span class="arr">➜</span><span class="it">${ITEM[this.type].icon}</span></div>`);
+      if (!this.type) this.recLbl.set('<div class="bub rec">📋 Đứng ô tím để chọn món</div>');
+      else {
+        let s = ''; for (const t in this.recipe) { const have = Math.min(this.mats[t].n, this.recipe[t]), ok = have >= this.recipe[t]; s += `<span class="it ${ok ? 'ok' : ''}">${ITEM[t].icon}<b>${have}/${this.recipe[t]}</b></span>`; }
+        this.recLbl.set(`<div class="bub rec">${s}<span class="arr">➜</span><span class="it">${ITEM[this.type].icon}</span></div>`);
+      }
     }
   }
 }
@@ -348,12 +423,12 @@ export class Gallery extends Showroom {
   }
   spotList() { return (this.def.spots || []).map(id => this.S.ents[id]).filter(Boolean); }
   // món -> bục (gồm cả món của các cấp cũ: khách đang đi xem lúc bục vừa nâng cấp vẫn tìm được bục)
-  get displays() { const o = {}; for (const s of this.spotList()) { for (const tr of s.tiers) o[tr.item] = s; o[s.type] = s; } return o; }
+  get displays() { const o = {}; for (const s of this.spotList()) { for (const tr of s.tiers) if (tr.item) o[tr.item] = s; if (s.type) o[s.type] = s; } return o; }
   set displays(v) { }
-  get stocks() { const o = {}; for (const s of this.spotList()) o[s.type] = s.stack; return o; }
+  get stocks() { const o = {}; for (const s of this.spotList()) if (s.type) o[s.type] = s.stack; return o; }
   set stocks(v) { }
-  soldTypes() { return this.spotList().map(s => s.type); }
-  availTypes() { return this.spotList().filter(s => s.stack.n > 0 && !s.dirty()).map(s => s.type); }
+  soldTypes() { return this.spotList().map(s => s.type).filter(Boolean); }
+  availTypes() { return this.spotList().filter(s => s.type && s.stack.n > 0 && !s.dirty()).map(s => s.type); }
   applyLevel() { this.m.setLevel(this.level); }
   update(dt) {
     this.spawnTick(dt);

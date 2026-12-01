@@ -2,7 +2,7 @@ import { THREE } from './three.js';
 import { humanPool } from './characters.js';
 import { CAR_COLORS } from './clients.js';
 import { $, at, box, ctex, cyl, floorTex, fmt, mat, mesh, PI, pick, PLANE, rand, rbox, RNG, scene, Sfx, signTex, sph, T, time, V } from './core.js';
-import { BAL, cashierCost, entIcon, entName, isStaged, ITEM, levelCost, LV, planSteps, roleOf, staffCap, stageLook, starOf, stationOf, stepDone, storeMult, STORES, STR } from './data.js';
+import { BAL, cashierCost, entIcon, entName, isStaged, ITEM, levelCost, LV, planSteps, roleOf, staffCap, stageLook, starOf, stationOf, stepDone, storeMult, STORES, STR, THEME } from './data.js';
 import { MODEL_CLASS, MoneyPile, ROLE_CLASS } from './entities.js';
 import { travel } from './game.js';
 import { Label } from './labels.js';
@@ -18,7 +18,6 @@ import { Collector, Staff } from './workers.js';
 import { FloorTile, UnlockZone } from './zones.js';
 import { buildAreaBlock } from './areas.js';
 import { markConquered, nextTheme } from '../journey.js';
-import { THEME } from './data.js';
 import { disposeMerged, freeze, mergeStatic } from './optimize.js';
 /* =====================================================================
    STORE (world container)
@@ -74,7 +73,11 @@ export class Store {
     this.special = { type: pick(sold), t: BAL.special.every };
     toast(`⭐ Món đặc biệt: <b>${ITEM[this.special.type].icon} ${ITEM[this.special.type].name}</b> giá x${BAL.special.mul}!`);
   }
-  priceOf(t) { return ITEM[t].price * (this.special && this.special.type === t ? BAL.special.mul : 1); }
+  priceOf(t) {
+    let p = ITEM[t].price * (this.special && this.special.type === t ? BAL.special.mul : 1);
+    if (THEME.priceMul) p *= THEME.priceMul(t, this) || 1;
+    return p;
+  }
   /* ---------- năng suất (cung) ----------
      Món/giây thực sự làm ra được của từng loại item, đi theo cả chuỗi: máy chế biến / bàn lắp ráp bị giới hạn bởi
      nguyên liệu đầu vào (chia đều cho các nơi cùng nhận nguyên liệu đó). Tính lại mỗi 2 giây. */
@@ -88,7 +91,7 @@ export class Store {
         const e = so.ent; if (so.type !== t) continue;
         if (e.rateOf) { r += e.rateOf(t, eff, sinks); continue; }   // bến nhập hàng, máy nhiều dây chuyền tự tính
         if (!e.lk || !LV[e.lk].iv) continue;
-        let x = 1 / LV[e.lk].iv[e.level];
+        let x = 1 / (LV[e.lk].iv[e.level] * (e.pace || 1));
         if (e.input) x = Math.min(x, eff(e.input) / (sinks[e.input] || 1));
         if (e.recipe) for (const k in e.recipe) x = Math.min(x, eff(k) / (sinks[k] || 1) / e.recipe[k]);
         r += x;
@@ -194,6 +197,11 @@ export class Store {
       }
       if (shown >= 2 || want.has(x.key)) break;
       const e = E(x.id);
+      // bục lắp ráp chỉ hiện sau khi quầy của nó đã dựng — tránh mua bục khi chưa có khách
+      if (x.kind === 'ent' && e && roleOf(e) === 'spot') {
+        const g = d.ents.find(c => c.spots && c.spots.includes(e.id));
+        if (g && !this.ents[g.id]) continue;
+      }
       if (x.kind !== 'ent' && !this.ents[x.id]) break;
       if (x.kind === 'ent' && e.star > star) locks.set('star:' + e.id, [tileXZ(e), entIcon(e), entName(e), `Cần ★${e.star}`]);
       else want.set(x.key, x);
@@ -322,6 +330,7 @@ export class Store {
   maxZoneCost() { let m = 0; for (const k in this.uz) m = Math.max(m, this.uz[k].remain); return m; }
   update(dt) {
     this.updateSpecial(dt);
+    if (THEME.tick) { const msg = THEME.tick(this, dt); if (msg) toast(msg); }
     for (const e of this.entList) e.update(dt);
     for (let i = this.clients.length - 1; i >= 0; i--) this.clients[i] && this.clients[i].update(dt);
     for (const s of this.staff) s.update(dt);

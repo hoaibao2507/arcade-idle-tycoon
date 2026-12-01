@@ -183,4 +183,18 @@ html,body{margin:0;height:100%;overflow:hidden;background:#9fd8ef;font-family:va
 }
 .win-stats{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:12px 0;font-size:14px;text-align:left}.win-stats div{background:#fff7e0;border-radius:10px;padding:6px 8px}
 .btn.lock{opacity:.55;cursor:not-allowed}
+.catcard{width:min(520px,94vw);text-align:left}
+.catcard h2,.catcard p{text-align:center}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin:0 0 8px}
+.tabs button{font-family:var(--f);font-weight:800;border:none;border-radius:12px;padding:6px 10px;background:#eee;cursor:pointer}
+.tabs button.on{background:#ffd23f}
+.catrow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:#f6f6f6;border:none;border-radius:16px;padding:8px 10px;margin:6px 0;font-family:var(--f);cursor:pointer}
+.catrow .ci{font-size:28px;width:42px;text-align:center;flex:none}
+.catrow .cm{flex:1;min-width:0}
+.catrow .cm b{display:block;font-size:16px;line-height:1.15}
+.catrow .cm small{display:block;color:#666;font-weight:700;font-size:12px;line-height:1.3}
+.catrow .cp{font-weight:800;color:#1fa04a;font-size:16px;flex:none}
+.catrow.on{outline:3px solid #ffd23f;background:#fffbe8}
+.catrow:disabled{opacity:.55;cursor:not-allowed}
+.catrow:disabled .cp{color:#999}
 .tag.need{background:#1e88e5;animation:bob 1s ease-in-out infinite}

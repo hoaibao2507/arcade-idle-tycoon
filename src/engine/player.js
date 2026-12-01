@@ -6,7 +6,7 @@ import { Label } from './labels.js';
 import { buildSkateboard } from './models.js';
 import { save } from './save.js';
 import { launch, releaseItem, Stack, transfer } from './stack.js';
-import { bumpCash, clearPadDismissed, closePanel, emit, inputActive, inputVec, openPanel, padDismissed, panelPad } from './systems.js';
+import { bumpCash, clearPadDismissed, closePanel, emit, inputActive, inputVec, openPanel, openSpotCatalog, padDismissed, panelPad } from './systems.js';
 
 /* =====================================================================
    PLAYER
@@ -53,7 +53,7 @@ export function playerInteract(dt) {
   for (let zi = store.zones.length - 1; zi >= 0; zi--) {
     const z = store.zones[zi];
     if (!z || !z.active) continue;
-    if (!z.contains(P.pos)) { z.inT = 0; continue; }
+    if (!z.contains(P.pos)) { z.inT = 0; z.opened = false; continue; }
     z.inT += dt;
     switch (z.kind) {
       case 'pick': {
@@ -91,6 +91,9 @@ export function playerInteract(dt) {
         break;
       }
       case 'unlock': if (z.ready(Math.hypot(P.vel.x, P.vel.z))) z.pay(dt); break;   // đứng một lúc mới trừ tiền
+      case 'catalog':
+        if (!z.opened && z.inT > .35 && Math.hypot(P.vel.x, P.vel.z) < .7 && z.owner && z.owner.catalog) { z.opened = true; openSpotCatalog(z.owner); }
+        break;
       case 'pad': onPad = z.pad; break;
     }
   }

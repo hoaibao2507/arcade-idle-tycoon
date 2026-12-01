@@ -11,7 +11,7 @@ export class Zone {
   constructor(S, kind, x, z, w, d, o = {}) {
     this.S = S; this.kind = kind; this.x = x; this.z = z; this.w = w; this.d = d; this.inT = 0; this.active = true; Object.assign(this, o); S.zones.push(this);
     if (o.deco) {
-      const m = new THREE.Mesh(PLANE, new THREE.MeshBasicMaterial({ map: T.zoneLine, color: o.deco === 'drop' ? '#ffd36b' : o.deco === 'cash' ? '#7dff8e' : o.deco === 'work' ? '#7ec8ff' : '#ffffff', transparent: true, opacity: .7, depthWrite: false }));
+      const m = new THREE.Mesh(PLANE, new THREE.MeshBasicMaterial({ map: T.zoneLine, color: o.deco === 'drop' ? '#ffd36b' : o.deco === 'cash' ? '#7dff8e' : o.deco === 'work' ? '#7ec8ff' : o.deco === 'catalog' ? '#d7a6ff' : '#ffffff', transparent: true, opacity: .7, depthWrite: false }));
       m.rotation.x = -PI / 2; m.scale.set(w, d, 1); m.position.set(x, .035, z); m.renderOrder = 1; S.group.add(m); this.decoM = m;
     }
   }

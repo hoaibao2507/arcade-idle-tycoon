@@ -245,7 +245,7 @@ export class Consumer extends Ent {
       let n = 0;
       if (this.kind === 'car') { n = randi(1, 2 + Math.floor(p * 2)); for (let i = 1; i < types.length; i++) n += randi(1, 2); }
       else { for (let i = 0; i < types.length; i++) if (Math.random() < .7) n += randi(1, 2); }
-      const sp = this.S.special, w = types.map(t => (this.S.typeSupply(t) + .02) * (sp && sp.type === t ? BAL.special.weight : 1)), W = w.reduce((a, b) => a + b, 0);
+      const sp = this.S.special, tr = this.S.trend, w = types.map(t => (this.S.typeSupply(t) + .02) * (sp && sp.type === t ? BAL.special.weight : 1) * (tr && tr.room && ITEM[t] && ITEM[t].room === tr.room ? 1.8 : 1)), W = w.reduce((a, b) => a + b, 0);
       for (let i = 0; i < n; i++) { let r = Math.random() * W, k = 0; while (r > w[k] && k < w.length - 1) r -= w[k++]; need[types[k]] = (need[types[k]] || 0) + 1; }
     }
     if (!Object.keys(need).length) need[types[0]] = 1;
@@ -310,7 +310,7 @@ export class Consumer extends Ent {
     const n = clamp(Math.ceil(value / (6 * this.S.mult)), 1, 6), each = Math.floor(value / n);
     const from = c.payPos(V());
     for (let i = 0; i < n; i++) this.money.add(i === n - 1 ? value - each * (n - 1) : each, from, i * .06);
-    this.S.st.sold += items; emit('sell', { n: items }); emit('earn', { n: value });
+    this.S.st.sold += items; emit('sell', { n: items, order: c.order }); emit('earn', { n: value });
     if (P.pos.distanceToSquared(this.group.position) < 80) Sfx.play('pay');
     // khách hài lòng (phục vụ nhanh) -> tăng danh tiếng cửa hàng
     const happy = c.wait < BAL.rep.happyWait, ok = c.wait < BAL.rep.okWait, e = happy ? '😍' : ok ? '🙂' : '😤';

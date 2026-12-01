@@ -1,6 +1,6 @@
 import { THREE } from './three.js';
 import { $, canvas, clamp, fmt, mesh, PI, pick, PLANE, rand, scene, Sfx, T, time, V } from './core.js';
-import { BAL, isStaged, ITEM, PAD_UPG, planSteps, playerLook, QUESTS, staffLook, starOf, STATIONS, stepDone, STORES, STR, UPG } from './data.js';
+import { BAL, isStaged, ITEM, PAD_UPG, planSteps, playerLook, QUESTS, staffLook, starOf, STATIONS, stepDone, STORES, STR, THEME, UPG } from './data.js';
 import { dress } from './characters.js';
 import { Consumer } from './entities.js';
 import { store, tick, travel } from './game.js';
@@ -73,6 +73,7 @@ function titleQuest() {
 export function emit(type, data = {}) {
   if (type === 'earn') save.earned = (save.earned || 0) + (data.n || 0);
   trackDaily(type, type === 'earn' || type === 'sell' ? (data.n || 1) : 1); eventNotify(type, data);
+  if (THEME.onEmit) { const msg = THEME.onEmit(type, data, store); if (msg) toast(msg); }
   const q = curQuest(); if (!q || q.type !== type) return;
   if (type === 'deliver' && q.item && data.item !== q.item) return;
   if (['deliver', 'collect', 'sell', 'clean', 'event', 'happy', 'order'].includes(type)) store.st.qp += data.n || 1;
@@ -87,6 +88,7 @@ export function questProgress(q) {
     case 'expand': return [st.done ? 1 : 0, 1];
     case 'star': return [Math.min(q.n, starOf(st.rep)), q.n];
     case 'stage': return [Math.min(q.n, st.stage || 0), q.n];
+    case 'pick': return [(st.picks && st.picks[q.id]) ? 1 : 0, 1];
     case 'order': return [Math.min(st.qp, q.n), q.n];
     default: return [Math.min(st.qp, q.n), q.n];
   }
@@ -143,6 +145,7 @@ export function questTarget(q, out) {
     case 'level': { const z = S.uz['lv:' + q.id]; return z ? out.set(z.x, 0, z.z) : null; }
     case 'expand': { const z = S.uz.expand || S.uz.finish; return z ? out.set(z.x, 0, z.z) : null; }
     case 'stage': { const z = S.uz.stage; return z ? out.set(z.x, 0, z.z) : null; }
+    case 'pick': { const e = S.ents[q.id]; if (e && e.catZone) return out.set(e.catZone.x, 0, e.catZone.z); const z = S.uz[q.id]; return z ? out.set(z.x, 0, z.z) : null; }
     case 'order': { const b = S.entList.find(e => e.isOrderBoard && e.order); if (!b) return null; if (P.stack.n && b.stocks[t] && b.stocks[t].free() > 0) return out.set(b.zone.x, 0, b.zone.z); const miss = Object.keys(b.order.need).find(k => b.stocks[k].n < b.order.need[k]); let so = null; for (const s of S.sources) if (s.type === miss && (!so || s.stack.n > so.stack.n)) so = s; return so ? out.set(so.zone.x, 0, so.zone.z) : out.set(b.zone.x, 0, b.zone.z); }
     case 'deliver': {
       if (t === q.item && P.stack.n > 0) { const sk = S.sinks.find(s => s.type === q.item && s.ent instanceof Consumer) || S.sinks.find(s => s.type === q.item); return sk ? out.set(sk.zone.x, 0, sk.zone.z) : null; }
@@ -232,6 +235,7 @@ export function updateBoosts(dt) {
   let html = '';
   const sp = store.special;   // món đặc biệt đang bán giá cao
   if (sp) html += `<div class="bchip sp" title="Món đặc biệt: giá x${BAL.special.mul}, khách gọi nhiều hơn"><b>⭐${ITEM[sp.type].icon}</b>x${BAL.special.mul} · ${Math.floor(sp.t / 60)}:${String(Math.floor(sp.t % 60)).padStart(2, '0')}</div>`;
+  const tr = store.trend; if (tr && tr.room) html += `<div class="bchip sp" title="Phong cách đang hot: giá +30%, khách ưu tiên phòng này"><b>${tr.icon || '🔥'}${tr.name}</b> +30% · ${Math.floor(tr.t / 60)}:${String(Math.floor(tr.t % 60)).padStart(2, '0')}</div>`;
   for (const t of BOOSTS) if (P.boost[t.k] > 0) html += `<div class="bchip" title="${t.desc}"><b>${t.icon}</b>${Math.ceil(P.boost[t.k])}s</div>`;
   const be = $('boosts'); if (be._h !== html) { be.innerHTML = html; be._h = html; }
 }
@@ -307,6 +311,40 @@ $('pList').addEventListener('click', e => {
 });
 $('pClose').addEventListener('click', () => { padDismissed = panelPad; closePanel(); });
 export function showModal(id) { $(id).classList.add('on'); }
+let catSpot = null;
+const paceWord = t => t < .95 ? 'ráp nhanh' : t < 1.35 ? 'ráp vừa' : 'ráp lâu, lời cao';
+function recipeBits(recipe) { let s = ''; for (const t in recipe) s += ITEM[t].icon + '×' + recipe[t] + ' '; return s.trim(); }
+function renderSpotCatalog() {
+  const spot = catSpot; if (!spot) return;
+  const rooms = [];
+  for (const s of spot.options()) if (spot.shown(s) && !rooms.some(r => r.id === s.room)) rooms.push({ id: s.room, name: s.roomName, icon: s.roomIcon });
+  const cur = spot.sku();
+  if (!rooms.some(r => r.id === spot._tab)) spot._tab = (cur && cur.room) || (rooms[0] && rooms[0].id);
+  $('catTitle').textContent = rooms.length === 1 ? rooms[0].icon + ' ' + rooms[0].name : 'Chọn nội thất để lắp';
+  $('catSub').textContent = `Bục cấp ${spot.level + 1}/4. Ô ⬆️ đổi sang nguyên liệu tốt hơn và bán đắt hơn — đổi món vẫn giữ cấp này. Hai món cùng một phòng được +10% giá.`;
+  $('catTabs').innerHTML = rooms.length < 2 ? '' : rooms.map(r => `<button type="button" data-room="${r.id}" class="${r.id === spot._tab ? 'on' : ''}">${r.icon} ${r.name}</button>`).join('');
+  const rows = spot.options().filter(s => s.room === spot._tab && spot.shown(s));
+  $('catList').innerHTML = rows.map(s => {
+    const lv = Math.min(spot.level, s.tiers.length - 1), tr = s.tiers[lv], it = ITEM[tr.item], why = spot.openReason(s), on = spot.skuId === s.id;
+    const next = spot.level < s.prices.length - 1 ? ` · sau nâng cấp $${s.prices[spot.level + 1]}` : '';
+    return `<button type="button" class="catrow${on ? ' on' : ''}" data-sku="${s.id}" ${why ? 'disabled' : ''}><span class="ci">${s.icon}</span><span class="cm"><b>${it.name}</b><small>${why || (recipeBits(tr.recipe) + ' · ' + paceWord(s.time || 1) + next)}</small></span><span class="cp">${why ? '🔒' : '$' + it.price}</span></button>`;
+  }).join('') || '<p>Chưa có món nào ở phòng này.</p>';
+}
+export function openSpotCatalog(spot) {
+  catSpot = spot; renderSpotCatalog();
+  const list = $('catList'), tabs = $('catTabs');
+  if (!list._on) {
+    list._on = true;
+    list.addEventListener('click', e => {
+      const b = e.target.closest('[data-sku]'); if (!b || !catSpot || b.disabled) return;
+      if (catSpot.skuId === b.dataset.sku) { $('mCat').classList.remove('on'); return; }
+      const notes = catSpot.choose(b.dataset.sku) || []; $('mCat').classList.remove('on');
+      for (const n of notes) toast(n); writeSave();
+    });
+    tabs.addEventListener('click', e => { const b = e.target.closest('[data-room]'); if (!b || !catSpot) return; catSpot._tab = b.dataset.room; renderSpotCatalog(); });
+  }
+  showModal('mCat');
+}
 document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('.modal').classList.remove('on')));
 export function showMsg(icon, title, text, btns) {
   $('msgIcon').textContent = icon; $('msgTitle').textContent = title; $('msgText').innerHTML = text;

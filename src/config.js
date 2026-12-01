@@ -11,6 +11,6 @@ export const GAME_CONFIG = {
   defaultTheme: 'pizza',
   themes: [
     { id: 'pizza', name: 'Tiệm Pizza', icon: '🍕', saveKey: 'slice-street-save-v2' },
-    { id: 'furniture', name: 'Xưởng Nội Thất', icon: '🛋️', saveKey: 'woody-home-save-v2' },
+    { id: 'furniture', name: 'Xưởng Nội Thất', icon: '🛋️', saveKey: 'woody-home-save-v4' },
   ],
 };

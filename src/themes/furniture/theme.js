@@ -4,6 +4,8 @@
  việc gom đủ NHIỀU LOẠI NGUYÊN LIỆU cho từng món, và nguyên liệu phải tốt dần khi nâng cấp nội thất.
 
  Vòng chơi:
+   Người chơi đứng ô tím cạnh bục, chọn món trong catalog của phòng (khách, ngủ, bếp, làm việc, tắm…),
+   rồi mới lắp. Mỗi phòng có nhiều món, giá khác nhau. Nâng cấp bục giữ món đang chọn nhưng đổi nguyên liệu tốt hơn.
    🚚 Xe tải chở nguyên liệu thô vào BẾN NHẬP HÀNG (cửa cuốn trên tường sau)
    → người chơi / thợ phụ bê tới MÁY LỚN:
         (máy chạy theo mẻ: đứng ô xanh ~0.6s để nạp, máy tự xử lý vài kiện)
@@ -17,7 +19,7 @@
 
  Mặt bằng: tường sau ở z -13 (xưởng sâu 20m). Khu xưởng phía sau (sàn bê tông), phòng trưng bày phía trước (sàn gỗ).
  ===================================================================== */
-import { defineTheme, THREE, PI, TAU, RNG, mat, mesh, rbox, box, cyl, sph, at, ctex, stdMat, progressBar, tiers } from '../../engine/api.js';
+import { defineTheme, ITEM, THREE, PI, TAU, RNG, mat, mesh, rbox, box, cyl, sph, at, ctex, stdMat, progressBar, tiers } from '../../engine/api.js';
 
 const TX = {}, GEO = {}, M = {};
 
@@ -191,24 +193,83 @@ const FAMILY = {
     },
   },
 };
-const tierId = (fam, t) => t ? fam + (t + 1) : fam;   // chair, chair2, chair3, chair4
-function familyItems() {
+/* ---------- Catalog theo phòng. Mỗi bục chọn 1 món; nâng cấp bục = cùng món, nguyên liệu tốt hơn ---------- */
+const ROOMS = {
+  living: { id: 'living', name: 'Phòng khách', icon: '🛋️' },
+  office: { id: 'office', name: 'Phòng làm việc', icon: '🖥️' },
+  bedroom: { id: 'bedroom', name: 'Phòng ngủ', icon: '🛏️' },
+  kitchen: { id: 'kitchen', name: 'Nhà bếp', icon: '🍳' },
+  bath: { id: 'bath', name: 'Phòng tắm', icon: '🛁' },
+  kids: { id: 'kids', name: 'Phòng trẻ em', icon: '🧸' },
+  outdoor: { id: 'outdoor', name: 'Ban công', icon: '🌿' },
+};
+const dressTv = g => { g.add(at(box(.34, .2, .03, '#263238'), 0, .72, 0)); g.add(at(box(.3, .16, .012, '#4fc3f7', { e: '#4fc3f7', ei: .35 }), 0, .72, .02)); };
+const dressLamp = g => { g.add(at(cyl(.02, .02, .16, '#5d4037', 6), .16, .38, -.04)); g.add(at(cyl(.07, .09, .08, '#fff8e1', 8), .16, .5, -.04)); };
+const dressCushion = g => { g.add(at(rbox(.3, .05, .28, .02, '#26a69a'), 0, .27, .02)); };
+const dressWheels = g => { for (const x of [-.16, .16]) for (const z of [-.16, .16]) g.add(at(cyl(.035, .035, .025, '#212121', 8), x, .02, z)); };
+const dressFolders = g => { const cs = ['#e53935', '#1e88e5', '#fdd835', '#43a047']; for (let i = 0; i < 4; i++) g.add(at(box(.05, .16, .12, cs[i]), -.12 + i * .08, .18, .05)); };
+const dressPlates = g => { for (const x of [-.16, .16]) g.add(at(cyl(.07, .07, .015, '#fafafa', 10), x, .32, 0)); };
+const dressStove = g => { g.add(at(box(.22, .02, .16, '#263238'), -.06, .65, .02)); g.add(at(cyl(.035, .035, .02, '#ff7043', 8), -.12, .67, .04)); g.add(at(cyl(.035, .035, .02, '#ff7043', 8), -.02, .67, .04)); };
+const dressIsland = g => { g.add(at(box(.3, .08, .2, '#eceff1'), -.08, .36, 0)); g.add(at(cyl(.05, .04, .07, '#90a4ae', 8), .18, .38, 0)); };
+const dressSink = g => { g.add(at(cyl(.1, .08, .05, '#eceff1', 12), 0, .66, .02)); g.add(at(box(.18, .24, .02, '#90caf9'), 0, .92, -.12)); };
+const dressMirror = g => { g.add(at(box(.26, .32, .02, '#e3f2fd'), 0, .82, -.08)); };
+const dressTowel = g => { g.add(at(box(.22, .04, .14, '#fafafa'), 0, .36, .04)); };
+const dressToy = g => { g.add(at(box(.08, .08, .08, '#e53935'), -.12, .32, .16)); g.add(at(box(.07, .07, .07, '#1e88e5'), .1, .3, .18)); };
+const dressToys = g => { g.add(at(sph(.055, '#fdd835', 8, 6), -.08, .22, .06)); g.add(at(box(.08, .08, .08, '#e53935'), .1, .18, .05)); };
+const dressBooks = g => { g.add(at(box(.16, .03, .1, '#1e88e5'), -.12, .44, .02)); g.add(at(box(.14, .03, .09, '#e53935'), -.08, .47, .04)); };
+const dressPlant = g => { g.add(at(cyl(.05, .04, .06, '#8d6e63', 8), .16, .34, 0)); g.add(at(sph(.07, '#43a047', 8, 6), .16, .44, 0)); };
+const dressPot = g => { g.add(at(cyl(.06, .05, .08, '#a1887f', 8), 0, .22, .05)); g.add(at(sph(.08, '#2e7d32', 8, 6), 0, .34, .05)); };
+function sku(room, o) {
+  const R = ROOMS[room];
+  const tiers = o.recipes.map((recipe, t) => ({ item: t ? o.id + (t + 1) : o.id, recipe }));
+  return { id: o.id, room, roomName: R.name, roomIcon: R.icon, icon: o.icon, fam: o.fam, names: o.names, prices: o.prices, time: o.time || 1, minStage: o.minStage || 0, dress: o.dress || null, tiers };
+}
+const R2 = (a, b, c, d) => [a, b, c, d];
+const SKUS = [
+  // Phòng khách — có sẵn từ xưởng mộc. Món cần thép / vải hiện khóa cho tới khi mở xưởng đó.
+  sku('living', { id: 'stool', icon: '🪑', fam: 'chair', time: .85, names: ['Ghế đẩu gỗ', 'Ghế đẩu chân sắt', 'Ghế đẩu nệm', 'Ghế đẩu hoàng gia'], prices: [8, 13, 22, 34], recipes: R2({ plank: 2 }, { plank: 2, frame: 1 }, { plank2: 1, fabric: 1 }, { plank2: 1, fabric2: 1, frame2: 1 }) }),
+  sku('living', { id: 'coffee', icon: '☕', fam: 'table', time: 1.05, names: ['Bàn trà gỗ', 'Bàn trà chân sắt', 'Bàn trà gỗ sồi', 'Bàn trà sồi inox'], prices: [12, 19, 32, 48], recipes: R2({ plank: 3 }, { plank: 2, frame: 1 }, { plank2: 2, frame: 1 }, { plank2: 2, frame2: 1 }) }),
+  sku('living', { id: 'book', icon: '📚', fam: 'shelf', time: 1.15, names: ['Kệ sách gỗ', 'Kệ sách khung thép', 'Kệ sách sồi', 'Kệ sồi viền inox'], prices: [14, 22, 36, 54], recipes: R2({ plank: 3 }, { plank: 2, frame: 1 }, { plank2: 2, frame: 1 }, { plank2: 2, frame2: 1 }) }),
+  sku('living', { id: 'tv', icon: '📺', fam: 'shelf', time: 1.25, minStage: 1, dress: dressTv, names: ['Kệ tivi', 'Kệ tivi khung thép', 'Kệ tivi sồi', 'Kệ tivi hoàng gia'], prices: [18, 28, 44, 66], recipes: R2({ plank: 2, frame: 1 }, { plank: 2, frame: 2 }, { plank2: 2, frame: 1 }, { plank2: 2, frame2: 1 }) }),
+  sku('living', { id: 'armchair', icon: '🪑', fam: 'chair', time: 1.35, minStage: 2, dress: dressCushion, names: ['Ghế bành', 'Ghế bành khung thép', 'Ghế bành nhung', 'Ghế bành hoàng gia'], prices: [24, 36, 54, 78], recipes: R2({ plank: 1, fabric: 2 }, { frame: 1, fabric: 2 }, { plank2: 1, fabric2: 2 }, { frame2: 1, fabric2: 2 }) }),
+  sku('living', { id: 'sofa', icon: '🛋️', fam: 'sofa', time: 1.65, minStage: 2, names: ['Sofa vải', 'Sofa khung thép', 'Sofa nhung', 'Sofa hoàng gia'], prices: [32, 48, 72, 105], recipes: R2({ plank: 1, fabric: 2 }, { frame: 1, fabric: 2 }, { frame: 1, fabric2: 2 }, { frame2: 1, fabric2: 2 }) }),
+  // Phòng làm việc — cánh phải, sau khi có thép
+  sku('office', { id: 'desk', icon: '🖥️', fam: 'desk', time: 1.2, names: ['Bàn làm việc', 'Bàn khung thép', 'Bàn giám đốc', 'Bàn chủ tịch'], prices: [18, 28, 44, 66], recipes: R2({ plank: 2, frame: 1 }, { plank: 2, frame: 2 }, { plank2: 2, frame: 1 }, { plank2: 1, frame2: 1, fabric2: 1 }) }),
+  sku('office', { id: 'ochair', icon: '💺', fam: 'chair', time: .9, dress: dressWheels, names: ['Ghế văn phòng', 'Ghế lưới chân sắt', 'Ghế giám đốc', 'Ghế chủ tịch'], prices: [11, 18, 30, 46], recipes: R2({ plank: 1, frame: 1 }, { plank: 1, frame: 2 }, { plank2: 1, frame: 1, fabric: 1 }, { plank2: 1, frame2: 1, fabric2: 1 }) }),
+  sku('office', { id: 'files', icon: '🗂️', fam: 'shelf', time: 1.1, dress: dressFolders, names: ['Kệ hồ sơ', 'Kệ hồ sơ thép', 'Tủ hồ sơ sồi', 'Tủ hồ sơ hoàng gia'], prices: [16, 25, 40, 60], recipes: R2({ plank: 2, frame: 1 }, { plank: 2, frame: 2 }, { plank2: 2, frame: 1 }, { plank2: 2, frame2: 1 }) }),
+  sku('office', { id: 'meet', icon: '🪵', fam: 'table', time: 1.55, minStage: 3, names: ['Bàn họp', 'Bàn họp chân sắt', 'Bàn họp sồi', 'Bàn họp hoàng gia'], prices: [30, 46, 70, 102], recipes: R2({ plank: 3, frame: 2 }, { plank: 2, frame: 2 }, { plank2: 3, frame2: 1 }, { plank2: 2, frame2: 2 }) }),
+  // Phòng ngủ — cánh trái, sau khi có vải
+  sku('bedroom', { id: 'bed', icon: '🛏️', fam: 'bed', time: 1.55, names: ['Giường gỗ', 'Giường khung thép', 'Giường sồi nhung', 'Giường hoàng gia'], prices: [26, 40, 60, 90], recipes: R2({ plank: 2, fabric: 1 }, { plank: 2, frame: 1, fabric: 1 }, { plank2: 1, frame: 1, fabric2: 1 }, { plank2: 2, frame2: 1, fabric2: 1 }) }),
+  sku('bedroom', { id: 'night', icon: '🪔', fam: 'table', time: .8, dress: dressLamp, names: ['Tab đầu giường', 'Tab chân sắt', 'Tab sồi có đèn', 'Tab hoàng gia'], prices: [10, 16, 26, 40], recipes: R2({ plank: 2 }, { plank: 1, frame: 1 }, { plank2: 1, fabric: 1 }, { plank2: 1, fabric2: 1 }) }),
+  sku('bedroom', { id: 'wardrobe', icon: '👗', fam: 'cabinet', time: 1.5, names: ['Tủ áo gỗ', 'Tủ áo khung thép', 'Tủ áo viền inox', 'Tủ áo hoàng gia'], prices: [30, 46, 68, 98], recipes: R2({ plank: 3, frame: 1 }, { plank: 2, frame: 2 }, { plank2: 2, frame2: 1 }, { plank2: 3, frame2: 1 }) }),
+  sku('bedroom', { id: 'vanity', icon: '💄', fam: 'desk', time: 1.25, dress: dressMirror, names: ['Bàn trang điểm', 'Bàn trang điểm thép', 'Bàn trang điểm nhung', 'Bàn trang điểm hoàng gia'], prices: [22, 34, 52, 76], recipes: R2({ plank: 2, fabric: 1 }, { plank: 1, frame: 1, fabric: 1 }, { plank2: 1, fabric2: 1 }, { plank2: 1, frame2: 1, fabric2: 1 }) }),
+  // Nhà bếp — showroom cao cấp
+  sku('kitchen', { id: 'dtable', icon: '🍽️', fam: 'table', time: 1.3, dress: dressPlates, names: ['Bàn ăn gỗ', 'Bàn ăn chân sắt', 'Bàn ăn sồi', 'Bàn ăn hoàng gia'], prices: [22, 34, 52, 78], recipes: R2({ plank: 3 }, { plank: 2, frame: 1 }, { plank2: 2, frame: 1 }, { plank2: 2, frame2: 1 }) }),
+  sku('kitchen', { id: 'dchair', icon: '🪑', fam: 'chair', time: .8, names: ['Ghế ăn', 'Ghế ăn chân sắt', 'Ghế ăn nệm', 'Ghế ăn hoàng gia'], prices: [9, 15, 24, 38], recipes: R2({ plank: 2 }, { plank: 1, frame: 1 }, { plank2: 1, fabric: 1 }, { plank2: 1, fabric2: 1, frame2: 1 }) }),
+  sku('kitchen', { id: 'kcab', icon: '🗄️', fam: 'cabinet', time: 1.45, dress: dressStove, names: ['Tủ bếp', 'Tủ bếp chân sắt', 'Tủ bếp sồi', 'Tủ bếp hoàng gia'], prices: [28, 42, 64, 94], recipes: R2({ plank: 3, frame: 1 }, { plank: 2, frame: 2 }, { plank2: 2, frame2: 1 }, { plank2: 3, frame2: 1 }) }),
+  sku('kitchen', { id: 'island', icon: '🍳', fam: 'table', time: 1.7, dress: dressIsland, names: ['Đảo bếp', 'Đảo bếp khung thép', 'Đảo bếp sồi', 'Đảo bếp hoàng gia'], prices: [36, 54, 80, 118], recipes: R2({ plank: 2, frame: 2 }, { plank: 3, frame: 2 }, { plank2: 2, frame2: 1 }, { plank2: 2, frame2: 2 }) }),
+  // Phòng tắm
+  sku('bath', { id: 'sink', icon: '🚰', fam: 'cabinet', time: 1.3, dress: dressSink, names: ['Tủ lavabo', 'Tủ lavabo inox', 'Tủ lavabo sồi', 'Tủ lavabo hoàng gia'], prices: [24, 38, 56, 84], recipes: R2({ plank: 2, frame: 1 }, { plank: 2, frame: 2 }, { plank2: 2, frame: 1 }, { plank2: 2, frame2: 1 }) }),
+  sku('bath', { id: 'mirror', icon: '🪞', fam: 'shelf', time: 1.05, dress: dressMirror, names: ['Kệ gương', 'Kệ gương inox', 'Kệ gương sồi', 'Kệ gương hoàng gia'], prices: [16, 26, 40, 60], recipes: R2({ plank: 2, frame: 1 }, { plank: 1, frame: 2 }, { plank2: 2, frame: 1 }, { plank2: 1, frame2: 1 }) }),
+  sku('bath', { id: 'bench', icon: '🛁', fam: 'sofa', time: 1, dress: dressTowel, names: ['Ghế băng', 'Ghế băng chân sắt', 'Ghế băng nệm', 'Ghế băng hoàng gia'], prices: [14, 22, 34, 52], recipes: R2({ plank: 2, fabric: 1 }, { frame: 1, fabric: 1 }, { plank2: 1, fabric2: 1 }, { frame2: 1, fabric2: 1 }) }),
+  // Phòng trẻ — mở ở giai đoạn cuối, trên bục phòng ngủ
+  sku('kids', { id: 'kbed', icon: '🛏️', fam: 'bed', time: 1.2, minStage: 4, dress: dressToy, names: ['Giường trẻ em', 'Giường trẻ chân sắt', 'Giường trẻ sồi', 'Giường trẻ hoàng gia'], prices: [20, 32, 48, 72], recipes: R2({ plank: 2, fabric: 1 }, { plank: 1, frame: 1, fabric: 1 }, { plank2: 1, fabric2: 1 }, { plank2: 1, frame2: 1, fabric2: 1 }) }),
+  sku('kids', { id: 'toys', icon: '🧸', fam: 'shelf', time: 1, minStage: 4, dress: dressToys, names: ['Kệ đồ chơi', 'Kệ đồ chơi thép', 'Kệ đồ chơi sồi', 'Kệ đồ chơi hoàng gia'], prices: [15, 24, 38, 56], recipes: R2({ plank: 3 }, { plank: 2, frame: 1 }, { plank2: 2, frame: 1 }, { plank2: 2, frame2: 1 }) }),
+  sku('kids', { id: 'study', icon: '✏️', fam: 'desk', time: 1.1, minStage: 4, dress: dressBooks, names: ['Bàn học', 'Bàn học chân sắt', 'Bàn học sồi', 'Bàn học hoàng gia'], prices: [17, 26, 42, 62], recipes: R2({ plank: 2, frame: 1 }, { plank: 2, frame: 2 }, { plank2: 2, frame: 1 }, { plank2: 1, frame2: 1 }) }),
+  // Ban công — mở ở giai đoạn cuối, trên bục phòng khách
+  sku('outdoor', { id: 'patio', icon: '☀️', fam: 'table', time: 1.05, minStage: 4, dress: dressPlant, names: ['Bàn sân vườn', 'Bàn sân chân sắt', 'Bàn sân sồi', 'Bàn sân hoàng gia'], prices: [16, 26, 40, 60], recipes: R2({ plank: 3 }, { plank: 2, frame: 1 }, { plank2: 2, frame: 1 }, { plank2: 2, frame2: 1 }) }),
+  sku('outdoor', { id: 'lounge', icon: '🛋️', fam: 'sofa', time: 1.4, minStage: 4, names: ['Ghế thư giãn', 'Ghế thư giãn thép', 'Ghế thư giãn nhung', 'Ghế thư giãn hoàng gia'], prices: [28, 42, 64, 92], recipes: R2({ plank: 1, fabric: 2 }, { frame: 1, fabric: 2 }, { frame: 1, fabric2: 2 }, { frame2: 1, fabric2: 2 }) }),
+  sku('outdoor', { id: 'pstand', icon: '🪴', fam: 'shelf', time: .95, minStage: 4, dress: dressPot, names: ['Kệ cây cảnh', 'Kệ cây khung thép', 'Kệ cây sồi', 'Kệ cây hoàng gia'], prices: [13, 20, 32, 48], recipes: R2({ plank: 2 }, { plank: 2, frame: 1 }, { plank2: 2, frame: 1 }, { plank2: 1, frame2: 1 }) }),
+];
+function catalogItems() {
   const out = {};
-  for (const [fam, F] of Object.entries(FAMILY)) for (let t = 0; t < 4; t++) out[tierId(fam, t)] = { h: F.h, price: F.prices[t], icon: F.icon, name: F.names[t], grid: F.grid, build: () => F.build(t) };
+  for (const s of SKUS) for (let t = 0; t < 4; t++) {
+    const id = s.tiers[t].item, fam = FAMILY[s.fam];
+    out[id] = { h: fam.h, price: s.prices[t], icon: s.icon, name: s.names[t], grid: fam.grid, room: s.room, sku: s.id, build: () => { const g = fam.build(t); if (s.dress) s.dress(g, t); return g; } };
+  }
   return out;
 }
-// công thức từng cấp. Nguyên liệu thường: plank, frame, fabric · cao cấp: plank2, frame2, fabric2
-const RECIPES = {
-  chair: [{ plank: 2 }, { plank: 2, frame: 1 }, { plank2: 1, fabric: 1 }, { plank2: 1, fabric2: 1, frame2: 1 }],
-  table: [{ plank: 3 }, { plank: 2, frame: 1 }, { plank2: 2, frame: 1 }, { plank2: 2, frame2: 1 }],
-  shelf: [{ plank: 3 }, { plank: 2, frame: 1 }, { plank2: 2, frame: 1 }, { plank2: 2, frame2: 1 }],
-  desk: [{ plank: 2, frame: 1 }, { plank: 2, frame: 2 }, { plank2: 2, frame: 1 }, { plank2: 1, frame2: 1, fabric2: 1 }],
-  sofa: [{ plank: 1, fabric: 2 }, { frame: 1, fabric: 2 }, { frame: 1, fabric2: 2 }, { frame2: 1, fabric2: 2 }],
-  bed: [{ plank: 2, fabric: 1 }, { plank: 2, frame: 1, fabric: 1 }, { plank2: 1, frame: 1, fabric2: 1 }, { plank2: 2, frame2: 1, fabric2: 1 }],
-  cabinet: [{ plank: 3, frame: 1 }, { plank2: 2, frame: 1 }, { plank2: 2, frame2: 1 }, { plank2: 3, frame2: 1 }],
-};
 const SPOT_LV = { max: 3, iv: [3.2, 2.8, 2.4, 2.0], cap: [3, 4, 5, 6], base: 150 };
-const spotStation = (fam, name) => ({ role: 'spot', name, icon: FAMILY[fam].icon, tiers: RECIPES[fam].map((recipe, t) => ({ item: tierId(fam, t), recipe })), lv: SPOT_LV });
 
 /* =====================================================================
    TRANG TRÍ NHÀ XƯỞNG (store.decor – engine gọi mỗi lần dựng lại vỏ xưởng)
@@ -314,80 +375,82 @@ function storeDecor(g, c) {
 const work = (c1, c2) => ({ z: -3, style: 'concrete', floor: [c1, c2] });
 const STORE = {
   name: 'Woody Home', icon: '🪑', sign: 'XƯỞNG MỘC WOODY', floor: ['#d9b48a', '#c99f72'], wall: '#b07a4f', trim: '#5d4037',
-  base: [-8, 8], zBack: -13, door: 1.6, sides: [-1, 1], rest: [-1.2, -4.4], expand: [1.6, 3.0], van: [1.6, 5.8], expandCost: 1600,
+  base: [-8, 8], zBack: -13, door: 1.6, sides: [-1, 1], rest: [-1.2, -4.4], expand: [1.6, 3.0], van: [1.6, 5.8], expandCost: 1200,
   starReq: 5, staffReq: 6,
   // hệ số giá theo giai đoạn – chỉnh bằng bot tự chơi (tools/autoplay.js) cho nhịp tăng dần giống pizza
-  stageCost: [.8, .7, 1.5, 2.4, 5.5], lvMul: 1.6,
+  stageCost: [.8, 1.3, 1.7, 3.3, 5.2], lvMul: 1.6,
   decor: storeDecor,
   stages: [
     { name: 'Xưởng Mộc Nhỏ', icon: '🪚',
       look: { floor: ['#d9b48a', '#c99f72'], floorStyle: 'wood', workFloor: work('#bdb8b0', '#8f8a82'), wall: '#b07a4f', wallStyle: 'timber', trim: '#5d4037',
         sign: 'XƯỞNG MỘC WOODY', signStyle: 'wood', signColor: '#8d5a3b', windows: 1, windowStyle: 'factory', plants: 2, wallH: 2.8 } },
     { name: 'Xưởng Thép & Phòng Làm Việc', icon: '⚙️', cost: 250, areas: ['wingR'],
-      text: 'Mở <b>cánh phải</b>: bến nhập <b>thép cuộn</b> và <b>máy cán thép</b> làm khung thép.<br>🪑 Giờ có thể <b>nâng cấp nội thất</b> lên cấp 2 (thêm khung thép) – món đẹp hơn, bán đắt hơn. Thêm <b>kệ</b> và <b>bàn làm việc</b>.',
+      text: 'Mở <b>cánh phải</b>: bến nhập <b>thép cuộn</b> và <b>máy cán thép</b>.<br>🖥️ Bục mới thuộc <b>phòng làm việc</b> — chọn bàn, ghế hay kệ hồ sơ. Nâng bục lên cấp 2 để món đang làm dùng <b>khung thép</b> và bán đắt hơn.<br>🔥 Từ giờ có <b>phong cách hot</b>: một phòng được giá +30% trong vài phút.',
       look: { floor: ['#d9b48a', '#c99f72'], floorStyle: 'wood', workFloor: work('#b8b3ab', '#878279'), wall: '#a65a3f', wallStyle: 'brick', trim: '#3e2723', beams: '#37474f',
         sign: 'WOODY WORKSHOP', signStyle: 'wood', signColor: '#6d4c41', windows: 1, windowStyle: 'factory', plants: 4, wallH: 3.0 } },
     { name: 'Xưởng Dệt & Phòng Khách', icon: '🧵', star: 2, cost: 420, areas: ['wingL'],
-      text: 'Mở <b>cánh trái</b>: bến nhập <b>bông</b> và <b>máy dệt</b>. Ra mắt <b>sofa</b> và <b>giường</b> (cần gỗ + thép + vải). Phòng trưng bày lát <b>sàn gỗ ô đan</b>, biển hiệu giàn thép.',
+      text: 'Mở <b>cánh trái</b>: bến nhập <b>bông</b> và <b>máy dệt</b>.<br>🛏️ Bục <b>phòng ngủ</b>: giường, tủ áo, tab đầu giường, bàn trang điểm. Phòng khách mở thêm <b>sofa</b> và <b>ghế bành</b>.<br>🛋️ Hai món cùng một phòng đang bán được <b>+10% giá</b> (bộ phòng).',
       look: { floor: ['#c8915a', '#a8743f'], floorStyle: 'parquet', workFloor: work('#b5b1aa', '#84807a'), wall: '#a65a3f', wallStyle: 'brick', trim: '#00897b', beams: '#263238',
         sign: 'WOODY HOME', signStyle: 'steel', signColor: '#00897b', windows: 2, windowStyle: 'factory', lights: true, plants: 6, wallH: 3.2 } },
-    { name: 'Nguyên Liệu Cao Cấp', icon: '💎', star: 3, cost: 2500, areas: ['hallR'],
-      text: 'Nhà cung cấp mới: <b>gỗ sồi, inox, kén tơ tằm</b>. Nâng bến nhập & máy lên <b>Lv3</b> để mở <b>dây chuyền cao cấp</b> (ván sồi bóng, khung inox, vải nhung).<br>👑 Mở <b>Showroom Cao Cấp</b> – nội thất cấp 3-4 cần nguyên liệu cao cấp.',
+    { name: 'Nguyên Liệu Cao Cấp', icon: '💎', star: 3, cost: 1900, areas: ['hallR'],
+      text: 'Nhà cung cấp mới: <b>gỗ sồi, inox, kén tơ</b>. Nâng bến và máy lên <b>Lv3</b> để mở dây chuyền cao cấp.<br>🍳 Sảnh mới là <b>nhà bếp</b> và <b>phòng tắm</b> — chọn món rồi lắp. Nâng bục lên cấp 3 để dùng nguyên liệu xịn, giá tăng mạnh. Quầy này bán <b>giá x2</b>.',
       look: { floor: ['#c8915a', '#a8743f'], floorStyle: 'parquet', workFloor: work('#b2b6b8', '#7f8588'), wall: '#5f7d8c', wallStyle: 'metal', trim: '#ef6c00', beams: '#263238',
         sign: 'WOODY HOME · CAO CẤP', signStyle: 'steel', signColor: '#ef6c00', windows: 2, windowStyle: 'factory', lights: true, plants: 8, wallH: 3.3 } },
-    { name: 'Đế Chế Nội Thất', icon: '👑', star: 4, cost: 5000, areas: [],
-      text: 'Giai đoạn cuối: nâng mọi món lên <b>cấp 4 – nội thất hoàng gia</b> (gỗ óc chó, inox, viền vàng). Cần đủ cả 3 nguyên liệu cao cấp và nhiều thợ phụ lau dọn.',
+    { name: 'Đế Chế Nội Thất', icon: '👑', star: 4, cost: 4200, areas: [],
+      text: 'Nâng mọi bục lên <b>cấp 4 – nội thất hoàng gia</b>.<br>🧸 Trên bục phòng ngủ mở thêm <b>phòng trẻ em</b>. 🌿 Trên bục phòng khách mở thêm <b>ban công</b>. Đứng ô tím để đổi dòng — cấp bục được giữ.<br>🏅 Càng bán một dòng, tay nghề càng cộng giá (tối đa +12%).',
       look: { floor: ['#9c6b3f', '#7b4f2a'], floorStyle: 'parquet', workFloor: work('#aeb0ad', '#7b7d7a'), wall: '#7b3f2e', wallStyle: 'brick', trim: '#d4af37', beams: '#1c1c1c',
         sign: 'WOODY HOME PREMIUM', signStyle: 'steel', signColor: '#3e2723', windows: 2, windowStyle: 'factory', lights: true, plants: 10, bigPlants: true, wallH: 3.4 } },
   ],
   ents: [
-    // ===== Xưởng mộc nhỏ (x -8..8): bến gỗ, máy cưa, 2 bục nội thất =====
+    // ===== Xưởng mộc nhỏ: 2 bục phòng khách, người chơi tự chọn món =====
     { id: 'dockW', k: 'dockwood', x: -4.2, z: -11.9, door: true, cost: 0, up: [-4.2, -9.0] },
     { id: 'sawmill', k: 'sawmill', x: 2.2, z: -8.0, cost: 0, up: [2.2, -5.0] },
-    { id: 'chairS', k: 'chairspot', x: -4.6, z: 2.6, cost: 0, up: [-4.6, 5.6] },
-    { id: 'tableS', k: 'tablespot', x: -.6, z: 2.6, cost: 0, up: [-.6, 5.6] },
-    { id: 'show', k: 'gallery', spots: ['chairS', 'tableS'], x: 5.0, z: .2, cost: 0, money: [2.6, -1.0], up: [6.9, 3.2], hire: [6.9, 5.6], hireCost: 80 },
+    { id: 'bayL1', k: 'bay', name: 'Bục phòng khách', icon: '🛋️', rooms: ['living', 'outdoor'], x: -4.6, z: 2.6, cost: 0, up: [-4.6, 5.6] },
+    { id: 'bayL2', k: 'bay', name: 'Bục phòng khách', icon: '🛋️', rooms: ['living', 'outdoor'], x: -.6, z: 2.6, cost: 0, up: [-.6, 5.6] },
+    { id: 'show', k: 'gallery', spots: ['bayL1', 'bayL2'], x: 5.0, z: .2, cost: 0, money: [2.6, -1.0], up: [6.9, 3.2], hire: [6.9, 5.6], hireCost: 80 },
     // phòng nhân viên gắn sau tường sau, cửa mở vào xưởng
     { id: 'padP', k: 'padP', x: 4.1, z: -14.3, room: { w: 2.4, d: 2.6 }, tile: [4.1, -11.6], cost: 40 },
-    { id: 'padHR', k: 'padHR', x: 6.7, z: -14.3, room: { w: 2.4, d: 2.6 }, tile: [6.7, -11.6], cost: 150 },
+    { id: 'padHR', k: 'padHR', x: 6.7, z: -14.3, room: { w: 2.4, d: 2.6 }, tile: [6.7, -11.6], cost: 140 },
     // ===== Xưởng thép & phòng làm việc: cánh phải (x 8..17) =====
     { id: 'wingR', k: 'area', name: 'Cánh phải', rect: [8, -13, 17, 7], x: 6.5, z: -2.0 },
     { id: 'dockS', k: 'dockiron', x: 12.5, z: -11.9, door: true, cost: 90, up: [12.5, -9.0] },
-    { id: 'steelmill', k: 'steelmill', x: 12.5, z: -8.0, cost: 140, up: [12.5, -5.0] },
-    { id: 'show2', k: 'gallery', name: 'Quầy Phòng Làm Việc', spots: ['shelfS', 'deskS'], x: 12.5, z: -.4, cost: 150, money: [9.5, -.4], up: [16.0, -1.6], hire: [16.0, .6], hireCost: 150 },
-    { id: 'shelfS', k: 'shelfspot', x: 10.0, z: 3.0, cost: 120, up: [10.0, 5.9] },
-    { id: 'deskS', k: 'deskspot', x: 15.0, z: 3.0, cost: 160, up: [15.0, 5.9] },
+    { id: 'steelmill', k: 'steelmill', x: 12.5, z: -8.0, cost: 120, up: [12.5, -5.0] },
+    { id: 'show2', k: 'gallery', name: 'Quầy Phòng Làm Việc', spots: ['bayO1', 'bayO2'], x: 12.5, z: -.4, cost: 170, money: [9.5, -.4], up: [16.0, -1.6], hire: [16.0, .6], hireCost: 150 },
+    { id: 'bayO1', k: 'bay', name: 'Bục phòng làm việc', icon: '🖥️', rooms: ['office'], x: 10.0, z: 3.0, cost: 200, up: [10.0, 5.9] },
+    { id: 'bayO2', k: 'bay', name: 'Bục phòng làm việc', icon: '🖥️', rooms: ['office'], x: 15.0, z: 3.0, cost: 240, up: [15.0, 5.9] },
     // ===== Xưởng dệt & phòng khách: cánh trái (x -17..-8) =====
     { id: 'wingL', k: 'area', name: 'Cánh trái', rect: [-17, -13, -8, 7], x: -6.5, z: -2.0 },
     { id: 'dockF', k: 'dockfabric', x: -12.5, z: -11.9, door: true, cost: 300, up: [-12.5, -9.0] },
     { id: 'loom', k: 'loom', x: -12.5, z: -8.0, cost: 400, up: [-12.5, -5.0] },
-    { id: 'show3', k: 'gallery', name: 'Quầy Phòng Khách & Ngủ', spots: ['sofaS', 'bedS'], x: -12.5, z: -.4, cost: 350, money: [-15.6, -.4], up: [-9.4, -1.6], hire: [-9.4, .6], hireCost: 200 },
-    { id: 'sofaS', k: 'sofaspot', x: -15.0, z: 3.0, cost: 380, up: [-15.0, 5.9] },
-    { id: 'bedS', k: 'bedspot', x: -10.0, z: 3.0, cost: 450, up: [-10.0, 5.9] },
+    { id: 'show3', k: 'gallery', name: 'Quầy Phòng Ngủ', spots: ['bayB1', 'bayB2'], x: -12.5, z: -.4, cost: 350, money: [-15.6, -.4], up: [-9.4, -1.6], hire: [-9.4, .6], hireCost: 200 },
+    { id: 'bayB1', k: 'bay', name: 'Bục phòng ngủ', icon: '🛏️', rooms: ['bedroom', 'kids'], x: -15.0, z: 3.0, cost: 380, up: [-15.0, 5.9] },
+    { id: 'bayB2', k: 'bay', name: 'Bục phòng ngủ', icon: '🛏️', rooms: ['bedroom', 'kids'], x: -10.0, z: 3.0, cost: 450, up: [-10.0, 5.9] },
     // ===== Showroom cao cấp: sảnh phải (x 17..26) =====
-    { id: 'hallR', k: 'area', name: 'Showroom cao cấp', icon: '👑', rect: [17, -13, 26, 7], x: 15.5, z: -2.0 },
-    { id: 'show4', k: 'gallery', name: 'Quầy Showroom Cao Cấp', icon: '👑', vip: true, mult: 2, spots: ['cabinetS', 'kingS'], x: 21.5, z: -.4, cost: 900, money: [18.5, -.4], up: [25.0, -1.6], hire: [25.0, .6], hireCost: 260 },
-    { id: 'cabinetS', k: 'cabinetspot', x: 19.0, z: 3.0, cost: 600, up: [19.0, 5.9] },
-    { id: 'kingS', k: 'bedspot', name: 'Bục giường cao cấp', icon: '👑', x: 24.0, z: 3.0, cost: 1000, up: [24.0, 5.9] },
+    { id: 'hallR', k: 'area', name: 'Sảnh bếp & phòng tắm', icon: '🍳', rect: [17, -13, 26, 7], x: 15.5, z: -2.0 },
+    { id: 'show4', k: 'gallery', name: 'Quầy Bếp & Phòng Tắm', icon: '🍳', vip: true, mult: 2, spots: ['bayK1', 'bayH1'], x: 21.5, z: -.4, cost: 360, money: [18.5, -.4], up: [25.0, -1.6], hire: [25.0, .6], hireCost: 220 },
+    { id: 'bayK1', k: 'bay', name: 'Bục nhà bếp', icon: '🍳', rooms: ['kitchen'], x: 19.0, z: 3.0, cost: 460, up: [19.0, 5.9] },
+    { id: 'bayH1', k: 'bay', name: 'Bục phòng tắm', icon: '🛁', rooms: ['bath'], x: 24.0, z: 3.0, cost: 540, up: [24.0, 5.9] },
   ],
   plan: [
-    // 0. Xưởng mộc nhỏ: gỗ → ván → ghế, bàn trà
+    // 0. Xưởng mộc: chọn món phòng khách, gỗ → ván → lắp
     'padP', 'lv:dockW', 'cash:show', 'lv:sawmill', 'lv:show', 'stage',
-    // 1. Xưởng thép: khung thép → nâng cấp nội thất lên cấp 2, thêm kệ & bàn làm việc
-    'padHR', 'dockS', 'steelmill', 'show2', 'shelfS', 'deskS', 'cash:show2', 'lv:chairS', 'lv:tableS', 'lv:shelfS', 'stage',
-    // 2. Xưởng dệt: vải → sofa, giường
-    'dockF', 'loom', 'show3', 'sofaS', 'bedS', 'cash:show3', 'lv:loom', 'lv:dockF', 'lv:deskS', 'lv:steelmill', 'lv:dockS', 'lv:show2', 'lv:sofaS', 'lv:bedS', 'lv:show', 'stage',
-    // 3. Nguyên liệu cao cấp: bến & máy Lv3 mở dây chuyền cao cấp → nội thất cấp 3, showroom cao cấp
-    'lv:dockW', 'lv:sawmill', 'lv:dockS', 'lv:steelmill', 'lv:dockF', 'lv:loom', 'show4', 'cabinetS', 'kingS', 'cash:show4', 'lv:chairS', 'lv:tableS', 'lv:shelfS', 'lv:cabinetS', 'stage',
-    // 4. Đế chế nội thất: mọi thứ lên cấp 4
-    'lv:sofaS', 'lv:bedS', 'lv:deskS', 'lv:kingS', 'lv:kingS', 'lv:cabinetS', 'lv:dockW', 'lv:sawmill', 'lv:dockS', 'lv:steelmill', 'lv:dockF', 'lv:loom',
-    'lv:chairS', 'lv:tableS', 'lv:shelfS', 'lv:deskS', 'lv:sofaS', 'lv:bedS', 'lv:cabinetS', 'lv:kingS', 'lv:show2', 'lv:show3', 'lv:show4', 'finish',
+    // 1. Xưởng thép: phòng làm việc + nâng bục lên nguyên liệu thép
+    'padHR', 'dockS', 'steelmill', 'show2', 'bayO1', 'bayO2', 'cash:show2', 'lv:bayL1', 'lv:bayL2', 'lv:bayO1', 'stage',
+    // 2. Xưởng dệt: phòng ngủ
+    'dockF', 'loom', 'show3', 'bayB1', 'lv:dockW', 'lv:sawmill', 'bayB2', 'cash:show3', 'lv:loom', 'lv:dockF', 'lv:bayO2', 'lv:steelmill', 'lv:dockS', 'lv:show2', 'lv:bayB1', 'lv:bayB2', 'lv:show', 'stage',
+    // 3. Bếp & phòng tắm trước, rồi mới nâng dây chuyền cao cấp (quầy phải có trước bục)
+    'show4', 'bayK1', 'bayH1', 'cash:show4', 'lv:dockS', 'lv:steelmill', 'lv:dockF', 'lv:loom', 'lv:bayL1', 'lv:bayL2', 'lv:bayO1', 'lv:bayK1', 'stage',
+    // 4. Hoàng gia + dòng phòng trẻ / ban công
+    'lv:bayB1', 'lv:bayB2', 'lv:bayO2', 'lv:bayH1', 'lv:bayH1', 'lv:bayK1', 'lv:dockW', 'lv:sawmill', 'lv:dockS', 'lv:steelmill', 'lv:dockF', 'lv:loom',
+    'lv:bayL1', 'lv:bayL2', 'lv:bayO1', 'lv:bayO2', 'lv:bayB1', 'lv:bayB2', 'lv:bayK1', 'lv:bayH1', 'lv:show2', 'lv:show3', 'lv:show4', 'finish',
   ],
   quests: [
     // --- Xưởng mộc nhỏ ---
+    { type: 'pick', id: 'bayL1', icon: '📋', text: 'Đứng ô tím bên phải bục phòng khách, chọn món để bắt đầu lắp', r: 6 },
     { type: 'deliver', item: 'log', n: 4, icon: '🚚', text: 'Lấy gỗ xe tải vừa dỡ ở bến nhập, bỏ vào Máy cưa xẻ', r: 6 },
-    { type: 'deliver', item: 'plank', n: 4, icon: '🟫', text: 'Đứng ô xanh trước máy cưa để nạp mẻ, mang ván tới bục Ghế', r: 6 },
-    { type: 'sell', n: 3, icon: '💁', text: 'Ghế ráp xong trên bục – khách tự lấy, đứng ô TÍNH TIỀN để bán', r: 8 },
+    { type: 'deliver', item: 'plank', n: 4, icon: '🟫', text: 'Nạp mẻ máy cưa (ô xanh), mang ván tới bục món bạn đã chọn', r: 6 },
+    { type: 'pick', id: 'bayL2', icon: '📋', text: 'Chọn món thứ hai cho bục kia — khác món đang làm, bán bộ được cộng giá', r: 8 },
+    { type: 'sell', n: 3, icon: '💁', text: 'Món ráp xong trên bục – khách tự lấy, đứng ô TÍNH TIỀN để bán', r: 8 },
     { type: 'collect', n: 30, icon: '💵', text: 'Thu tiền khách để lại ở quầy', r: 8 },
     { type: 'unlock', id: 'padP', icon: '💪', text: 'Mở Phòng Tập & Thay Đồ (sau tường xưởng)', r: 10 },
     { type: 'upgrade', key: 'cap', n: 2, icon: '🧺', text: 'Nâng Sức chứa lên Lv2 (bê nhiều nguyên liệu hơn)', r: 12 },
@@ -398,29 +461,32 @@ const STORE = {
     { type: 'unlock', id: 'padHR', icon: '👥', text: 'Mở Phòng Nhân Sự', r: 30 },
     { type: 'upgrade', key: 'hire', n: 1, icon: '👷', text: 'Thuê thợ phụ đầu tiên (bê nguyên liệu, đứng máy, lau dọn)', r: 30 },
     { type: 'unlock', id: 'steelmill', icon: '⚙️', text: 'Lắp Máy cán thép (thép cuộn → khung thép)', r: 35 },
-    { type: 'level', id: 'chairS', n: 1, icon: '🪑', text: 'Nâng cấp nội thất: Ghế gỗ chân sắt (cần thêm khung thép)', r: 40 },
+    { type: 'pick', id: 'bayO1', icon: '🖥️', text: 'Chọn món phòng làm việc: bàn, ghế văn phòng hoặc kệ hồ sơ', r: 35 },
+    { type: 'level', id: 'bayL1', n: 1, icon: '⬆️', text: 'Nâng bục phòng khách lên Lv2 — món đang chọn thêm khung thép, bán đắt hơn', r: 40 },
     { type: 'happy', n: 15, icon: '😍', text: 'Phục vụ nhanh 15 khách hài lòng', r: 40 },
     { type: 'event', n: 1, icon: '🎉', text: 'Hoàn thành 1 sự kiện (khung cam ở giữa)', r: 40 },
     { type: 'stage', n: 2, icon: '🧵', text: 'Mở Xưởng Dệt & Phòng Khách (cần ★2)', r: 60 },
     // --- Xưởng dệt ---
     { type: 'unlock', id: 'loom', icon: '🧵', text: 'Lắp Máy dệt (bông → vải)', r: 60 },
-    { type: 'unlock', id: 'sofaS', icon: '🛋️', text: 'Dựng bục Sofa (1 ván + 2 vải)', r: 60 },
-    { type: 'unlock', id: 'bedS', icon: '🛏️', text: 'Dựng bục Giường (2 ván + 1 vải)', r: 70 },
+    { type: 'level', id: 'sawmill', n: 2, icon: '🪚', text: 'Nâng Máy cưa lên Lv3 — nhiều bục đang tranh từng tấm ván', r: 65 },
+    { type: 'unlock', id: 'bayB1', icon: '🛏️', text: 'Dựng bục phòng ngủ', r: 60 },
+    { type: 'pick', id: 'bayB1', icon: '📋', text: 'Chọn món phòng ngủ: giường, tủ áo, tab đầu giường hoặc bàn trang điểm', r: 65 },
+    { type: 'unlock', id: 'bayB2', icon: '🛏️', text: 'Dựng bục phòng ngủ thứ hai (chọn món khác để thành bộ)', r: 70 },
     { type: 'happy', n: 40, icon: '🧹', text: 'Giữ bục sạch sẽ: phục vụ 40 khách hài lòng', r: 70 },
     { type: 'upgrade', key: 'mgr', n: 1, icon: '🕴️', text: 'Thuê Quản lý tự gom tiền', r: 70 },
     { type: 'upgrade', key: 'hire', n: 3, icon: '👷', text: 'Thuê đủ 3 thợ phụ (nhiều bục cần lau dọn)', r: 80 },
     { type: 'stage', n: 3, icon: '💎', text: 'Mở Nguyên Liệu Cao Cấp (cần ★3)', r: 100 },
     // --- Nguyên liệu cao cấp ---
-    { type: 'level', id: 'sawmill', n: 2, icon: '🟤', text: 'Máy cưa Lv3: mở dây chuyền ván sồi bóng', r: 100 },
-    { type: 'level', id: 'steelmill', n: 2, icon: '✨', text: 'Máy cán thép Lv3: mở dây chuyền khung inox', r: 110 },
+    { type: 'level', id: 'steelmill', n: 2, icon: '✨', text: 'Máy cán thép Lv3: mở dây chuyền khung inox', r: 100 },
     { type: 'level', id: 'loom', n: 2, icon: '🎀', text: 'Máy dệt Lv3: mở dây chuyền vải nhung', r: 110 },
-    { type: 'unlock', id: 'show4', icon: '👑', text: 'Mở Showroom Cao Cấp (giá gấp đôi)', r: 120 },
-    { type: 'level', id: 'chairS', n: 2, icon: '🪑', text: 'Nâng cấp lên Ghế bành bọc nệm (ván sồi bóng + vải)', r: 130 },
+    { type: 'unlock', id: 'show4', icon: '🍳', text: 'Mở quầy Bếp & Phòng tắm (giá gấp đôi)', r: 120 },
+    { type: 'pick', id: 'bayK1', icon: '🍳', text: 'Chọn món nhà bếp: bàn ăn, ghế ăn, tủ bếp hoặc đảo bếp', r: 125 },
+    { type: 'level', id: 'bayL1', n: 2, icon: '💎', text: 'Nâng bục phòng khách lên Lv3 — nguyên liệu cao cấp, giá cao hơn', r: 130 },
     { type: 'upgrade', key: 'hire', n: 5, icon: '👷', text: 'Thuê đủ 5 thợ phụ', r: 150 },
     { type: 'stage', n: 4, icon: '👑', text: 'Mở Đế Chế Nội Thất (cần ★4)', r: 180 },
     // --- Đế chế ---
-    { type: 'level', id: 'kingS', n: 3, icon: '🛏️', text: 'Ra mắt Giường hoàng gia', r: 200 },
-    { type: 'level', id: 'chairS', n: 3, icon: '🪑', text: 'Ra mắt Ghế hoàng gia', r: 220 },
+    { type: 'level', id: 'bayH1', n: 3, icon: '👑', text: 'Nâng bục phòng tắm lên cấp hoàng gia', r: 200 },
+    { type: 'level', id: 'bayL1', n: 3, icon: '👑', text: 'Nâng bục phòng khách lên cấp hoàng gia', r: 220 },
     { type: 'upgrade', key: 'hire', n: 6, icon: '👷', text: 'Thuê đủ 6 thợ phụ', r: 250 },
     { type: 'star', n: 5, icon: '⭐', text: 'Đạt ★5 danh tiếng', r: 300 },
     { type: 'complete', icon: '🏁', text: 'Hoàn tất mọi hạng mục (bấm thanh tiến độ để xem)', r: 200 },
@@ -433,10 +499,10 @@ const STORE = {
    ===================================================================== */
 // bến nhập: mỗi chuyến chở load kiện / pallet đã mở (dồn cho loại đang cần) · máy lớn: 1 lần nạp chạy được batch kiện
 const DOCK_LV = { max: 3, every: [10, 8.5, 7, 6], load: [6, 8, 10, 12], cap: [12, 16, 20, 26], base: 120 };
-const MACHINE_LV = { max: 3, iv: [1.3, 1.05, .85, .65], cap: [8, 12, 16, 20], batch: [8, 12, 16, 24], base: 160 };
+const MACHINE_LV = { max: 3, iv: [1.3, 1.05, .62, .45], cap: [8, 12, 16, 20], batch: [8, 12, 16, 24], base: 160 };
 defineTheme({
   id: 'furniture',
-  saveKey: 'woody-home-save-v3',   // v3: ít máy lớn + bến nhập hàng + bục nội thất nâng cấp được
+  saveKey: 'woody-home-save-v4',   // v4: chọn món theo phòng, nâng cấp đổi nguyên liệu
   strings: {
     title: 'Woody Home', pageTitle: 'Woody Home – Furniture Tycoon 3D', loadingIcon: '🪑', loading: 'Đang bào gỗ…',
     chainTitle: 'Xưởng nội thất', finalGoal: 'Chinh phục Đế chế Nội thất',
@@ -470,6 +536,7 @@ defineTheme({
     party: { star: 99 },   // bục nội thất không cho bê món đi nơi khác -> tắt sự kiện giao tiệc
     fix: { name: 'Máy kẹt nguyên liệu', icon: '🔧' },
     critic: { name: 'Nhà thiết kế nội thất', icon: '🧐', desc: () => 'Phục vụ nhà thiết kế trước khi hết giờ (trả x3)' },
+    brief: { name: 'Đơn thiết kế nội thất', icon: '📐', desc: (n, it) => `Bán ${n} ${it} — món khách vừa đặt` },
   },
 
   init() {
@@ -556,8 +623,8 @@ defineTheme({
     },
     fabric: { h: .24, price: 2, icon: '🧵', name: 'Vải bông', grid: { cols: 1, rows: 2, gz: .26 }, build: () => new THREE.Mesh(GEO.roll, GEO.rollMat) },
     fabric2: { h: .24, price: 4, icon: '🎀', name: 'Vải nhung', grid: { cols: 1, rows: 2, gz: .26 }, build: () => new THREE.Mesh(GEO.roll, GEO.velvetMat) },
-    // nội thất (7 dòng × 4 cấp) – xem FAMILY
-    ...familyItems(),
+    // nội thất theo phòng × 4 cấp nguyên liệu – xem SKUS
+    ...catalogItems(),
     trash: { name: 'Mùn cưa' },
   },
 
@@ -571,18 +638,50 @@ defineTheme({
     sawmill: { role: 'machine', name: 'Máy cưa xẻ gỗ', icon: '🪚', model: buildSawmill, lines: [{ in: 'log', out: 'plank' }, { in: 'oak', out: 'plank2', lv: 2 }], lv: MACHINE_LV },
     steelmill: { role: 'machine', name: 'Máy cán thép', icon: '⚙️', model: buildSteelmill, lines: [{ in: 'steel', out: 'frame' }, { in: 'inox', out: 'frame2', lv: 2 }], lv: MACHINE_LV },
     loom: { role: 'machine', name: 'Máy dệt', icon: '🧵', model: buildLoom, lines: [{ in: 'cotton', out: 'fabric' }, { in: 'silk', out: 'fabric2', lv: 2 }], lv: MACHINE_LV },
-    // bục nội thất: mỗi cấp một món, công thức tốt dần
-    chairspot: spotStation('chair', 'Bục Ghế'),
-    tablespot: spotStation('table', 'Bục Bàn trà'),
-    shelfspot: spotStation('shelf', 'Bục Kệ'),
-    deskspot: spotStation('desk', 'Bục Bàn làm việc'),
-    sofaspot: spotStation('sofa', 'Bục Sofa'),
-    bedspot: spotStation('bed', 'Bục Giường'),
-    cabinetspot: spotStation('cabinet', 'Bục Tủ'),
+    // bục lắp ráp: chọn món trong catalog theo phòng (entity.rooms)
+    bay: { role: 'spot', name: 'Bục lắp ráp', icon: '🛠️', catalog: SKUS, lv: SPOT_LV },
     gallery: { name: 'Quầy thu ngân' },
     padP: { name: 'Phòng Tập & Thay Đồ' },
     padHR: { name: 'Phòng Nhân Sự' },
   },
 
   stores: [STORE],
+  // giá: phong cách hot +30%, tay nghề tối đa +12%, bộ 2 món cùng phòng +10%
+  priceMul(t, S) {
+    const it = ITEM[t]; if (!it || !it.room) return 1;
+    let m = 1;
+    if (S.trend && S.trend.room === it.room) m *= 1.3;
+    const made = (S.st.mastery && S.st.mastery[it.sku]) || 0;
+    m *= 1 + Math.min(6, Math.floor(made / 8)) * .02;
+    let n = 0; for (const e of S.entList) { const s = e.isSpot && e.sku && e.sku(); if (s && s.room === it.room) n++; }
+    if (n >= 2) m *= 1 + .1 * (n - 1);
+    return m;
+  },
+  tick(S, dt) {
+    if (S.stage() < 1) { S.trend = null; return; }
+    if (!S.trend) S.trend = { t: 45 };
+    if ((S.trend.t -= dt) > 0) return;
+    const rooms = [];
+    for (const e of S.entList) {
+      const s = e.isSpot && e.sku && e.sku();
+      if (s && !rooms.some(r => r.id === s.room)) rooms.push(ROOMS[s.room]);
+    }
+    if (!rooms.length) { S.trend = { t: 20 }; return; }
+    const R = rooms[Math.floor(Math.random() * rooms.length)];
+    S.trend = { room: R.id, name: R.name, icon: R.icon, t: 140 };
+    return `🔥 Phong cách hot: ${R.icon} <b>${R.name}</b> — giá +30% trong 2 phút`;
+  },
+  onEmit(type, data, S) {
+    if (type !== 'sell' || !data.order) return;
+    const st = S.st; st.mastery = st.mastery || {};
+    let msg = '';
+    for (const id in data.order) {
+      const it = ITEM[id]; if (!it || !it.sku) continue;
+      const before = Math.floor((st.mastery[it.sku] || 0) / 8);
+      st.mastery[it.sku] = (st.mastery[it.sku] || 0) + (data.order[id] || 1);
+      const after = Math.floor(st.mastery[it.sku] / 8);
+      if (after > before && after <= 6) msg = `🏅 Tay nghề ${it.icon} ${it.name}: giá dòng này +${after * 2}%`;
+    }
+    return msg;
+  },
 });

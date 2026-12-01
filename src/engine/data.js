@@ -268,7 +268,14 @@ export function validateTheme() {
     if (st.role === 'converter') for (const t of [e.input || st.input, e.output || st.output]) if (!ITEM[t]) err.push(`Store ${si}: "${e.id}" dùng item "${t}" chưa khai báo`);
     if (st.role === 'receiver') for (const t of (e.items || st.items || [])) if (!ITEM[t]) err.push(`Store ${si}: bến nhập "${e.id}" nhận item "${t}" chưa khai báo`);
     if (st.role === 'machine') { if (typeof st.model !== 'function') err.push(`Store ${si}: máy "${e.id}" cần model là hàm`); for (const l of (e.lines || st.lines || [])) for (const t of [l.in, l.out]) if (!ITEM[t]) err.push(`Store ${si}: máy "${e.id}" dùng item "${t}" chưa khai báo`); }
-    if (st.role === 'spot') { if (!(st.tiers || []).length) err.push(`Store ${si}: bục "${e.id}" thiếu tiers`); for (const tr of (st.tiers || [])) { if (!ITEM[tr.item]) err.push(`Store ${si}: bục "${e.id}" có món "${tr.item}" chưa khai báo`); for (const t in tr.recipe) if (!ITEM[t]) err.push(`Store ${si}: bục "${e.id}" cần nguyên liệu "${t}" chưa khai báo`); } if (st.lv && st.tiers && st.tiers.length < st.lv.max + 1) err.push(`Store ${si}: bục "${e.id}" cần ${st.lv.max + 1} tiers (1 cho mỗi cấp)`); }
+    if (st.role === 'spot') {
+      const groups = st.catalog ? st.catalog.map(s => s.tiers || []) : [st.tiers || []];
+      if (!groups.some(g => g.length)) err.push(`Store ${si}: bục "${e.id}" thiếu tiers hoặc catalog`);
+      for (const tiers of groups) {
+        for (const tr of tiers) { if (!ITEM[tr.item]) err.push(`Store ${si}: bục "${e.id}" có món "${tr.item}" chưa khai báo`); for (const t in tr.recipe || {}) if (!ITEM[t]) err.push(`Store ${si}: bục "${e.id}" cần nguyên liệu "${t}" chưa khai báo`); }
+        if (st.lv && tiers.length && tiers.length < st.lv.max + 1) err.push(`Store ${si}: bục "${e.id}" mỗi món cần ${st.lv.max + 1} cấp nguyên liệu`);
+      }
+    }
     if (st.model === 'gallery') for (const id of (e.spots || [])) if (!s.ents.some(x => x.id === id)) err.push(`Store ${si}: quầy "${e.id}" có bục "${id}" chưa khai báo`);
     if (st.role === 'area' && (!Array.isArray(e.rect) || e.rect.length !== 4 || !(e.cost > 0 || isStaged(s)))) err.push(`Store ${si}: khu mở rộng "${e.id}" cần rect [x0,z0,x1,z1] và cost > 0`);
     if (st.role === 'area' && e.rect && e.rect[0] <= e.x && e.x <= e.rect[2] && e.rect[1] <= e.z && e.z <= e.rect[3]) err.push(`Store ${si}: ô mua của khu "${e.id}" (x,z) phải nằm NGOÀI rect của khu`);

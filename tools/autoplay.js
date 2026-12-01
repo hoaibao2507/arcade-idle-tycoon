@@ -64,6 +64,7 @@ function nextPlanCost() { let m = Infinity; for (const k in store.uz) m = Math.m
 /* ---------- chọn việc ---------- */
 function pickTask() {
   const S = store, carry = P.stack.n + P.stack.incoming;
+  for (const e of S.entList) if (e.catalog && !e.skuId && e.bestSku) { const s = e.bestSku(); if (s) e.choose(s.id); }
   // 0. sự kiện sửa máy
   if (Ev.cur && Ev.cur.def.k === 'fix' && Ev.cur.m) return at(Ev.cur.m.zone, () => !Ev.cur || Ev.cur.def.k !== 'fix', 6, 'fix');
   // 1. đang cầm đồ -> đem đi giao / bỏ thùng rác
@@ -128,10 +129,27 @@ function frame() {
   if (isStaged(S.def)) {
     const steps = planSteps(S.def);
     for (const x of steps) if (stepDone(x, S.st) && !B.steps.some(s => s.key === x.key && s.n === x.n)) {
-      B.steps.push({ key: x.key, n: x.n, seg: x.seg, t: B.t, wait: B.t - B.lastStepT }); B.lastStepT = B.t;
+      const wait = B.t - B.lastStepT;
+      if (wait > 200) {
+        B.notes = B.notes || [];
+        B.notes.push({
+          t: Math.round(B.t), key: x.key, cash: Math.round(save.cash), rep: S.st.rep, star: S.star(),
+          bays: S.entList.filter(e => e.isSpot && e.type).map(e => e.def.id + ':' + e.type + ' L' + e.level + ' x' + e.stack.n + ' ' + Object.keys(e.recipe).map(t => t + e.mats[t].n + '/' + e.recipe[t]).join('+')).join(' | '),
+        });
+      }
+      B.steps.push({ key: x.key, n: x.n, seg: x.seg, t: B.t, wait }); B.lastStepT = B.t;
     }
     if (S.stage() !== B.lastStage) { B.stages.push({ stage: S.stage(), t: B.t, star: S.star(), staff: S.st.upg.hire }); B.lastStage = S.stage(); }
   }
+}
+// chạy một mạch (không setTimeout) tới khi hết giờ thực hoặc xong game — dùng khi tab bị làm chậm setTimeout
+export function runFor(ms = 8000) {
+  const end = performance.now() + ms;
+  while (performance.now() < end) {
+    frame();
+    if (store.st.done) { B.running = false; B.finished = true; break; }
+  }
+  return report();
 }
 export function start({ minutes = 200, chunk = 2400 } = {}) {
   if (B.running) return 'đang chạy';
@@ -157,4 +175,4 @@ export function report() {
   };
 }
 export const state = B;
-window.__bot = { start, stop, report, reset, state: B };
+window.__bot = { start, stop, report, reset, runFor, state: B };
